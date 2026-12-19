@@ -168,14 +168,13 @@ function navFor(ctx) {
     ];
   }
   if (ctx.activeRole === 'member') {
-    // Member sidebar — strictly NO Admin / Leader management pages
+    // Member sidebar — submitted tasks live inside My Tasks (no separate My Submissions page)
     return [
       { path:'/dashboard', label:'Dashboard', icon:'home' },
       { path:'/my-tasks', label:'My Tasks', icon:'tasks' },
-      { path:'/available-tasks', label:'Available Tasks', icon:'inbox' },
-      { path:'/my-submissions', label:'My Submissions', icon:'upload' },
+      { path:'/available-tasks', label:'Claim Task', icon:'inbox' },
       { path:'/library', label:'Library', icon:'library' },
-      { path:'/ai-studio', label:'AI Assistant', icon:'sparkle' },
+      { path:'/ai-studio', label:'AI Chatbot', icon:'sparkle' },
       { path:'/settings', label:'Settings', icon:'settings' }
     ];
   }
@@ -206,7 +205,7 @@ const ROUTE_ALIASES = {
 const ROLE_ALLOWED_ROUTES = {
   admin:  ['/dashboard','/create-task','/all-tasks','/submission-reviews','/join-requests','/team-management','/library','/ai-studio','/settings'],
   lead:   ['/dashboard','/assigned-tasks','/available-tasks','/member-submissions','/my-team','/library','/ai-studio','/settings'],
-  member: ['/dashboard','/my-tasks','/available-tasks','/my-submissions','/library','/ai-studio','/settings'],
+  member: ['/dashboard','/my-tasks','/available-tasks','/library','/ai-studio','/settings'],
   guest:  ['/course','/status','/apply','/library','/ai-studio','/settings'],
   none:   ['/dashboard','/library','/ai-studio','/settings']
 };
@@ -258,8 +257,7 @@ function pageTitle(path) {
     '/member-submissions':'Member Submissions',
     '/my-team':'My Team',
     '/my-tasks':'My Tasks',
-    '/my-submissions':'My Submissions',
-    '/ai-studio':'AI Assistant',
+    '/ai-studio':'AI Chatbot',
     '/settings':'Settings',
     '/library':'Library',
     '/course':'Course',
@@ -357,7 +355,6 @@ function sidebarBadge(path, ctx) {
     const ds = deptWorkUnits(ctx.activeDept);
     if (path === '/available-tasks') return ds.filter(x => x.unit.workflowStatus === 'available' && !x.unit.assignee).length;
     if (path === '/my-tasks') return ds.filter(x => x.unit.assignee === ctx.user.id && x.unit.workflowStatus !== 'approved').length;
-    if (path === '/my-submissions') return ds.filter(x => x.unit.assignee === ctx.user.id && ['leader_revision','admin_revision'].includes(x.unit.workflowStatus)).length;
     return 0;
   }
   return 0;
@@ -468,7 +465,6 @@ function render() {
   else if (path === '/member-submissions') inner = memberSubmissionsView();
   else if (path === '/my-team') inner = myTeamView();
   else if (path === '/my-tasks') inner = myTasksView();
-  else if (path === '/my-submissions') inner = mySubmissionsView();
   else if (path === '/ai-studio') inner = aiStudioView();
   else if (path === '/settings') inner = settingsView();
   else if (path === '/library') inner = libraryView();

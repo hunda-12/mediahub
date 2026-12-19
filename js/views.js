@@ -386,11 +386,11 @@ function memberDashboardView(ctx) {
     ${deptSwitcherBar(ctx)}
 
     ${myRevisions.length ? `
-    <button class="banner-alert revision" data-nav="/my-submissions">
+    <button class="banner-alert revision" data-nav="/my-tasks" data-act="settaskfilter" data-id="revision">
       ${icon('clock')}
       <div class="grow">
         <b>${myRevisions.length} submission${myRevisions.length === 1 ? '' : 's'} returned for revision</b>
-        <span>Open My Submissions or task details to read feedback and upload a revised version.</span>
+        <span>Open My Tasks to read feedback and upload a revised version.</span>
       </div>
       ${icon('chevR')}
     </button>` : ''}
@@ -406,12 +406,12 @@ function memberDashboardView(ctx) {
         <div class="k">Available to Claim</div>
         <div class="dl">${icon('inbox')} in ${esc(teamNameByKey(deptId))}</div>
       </button>
-      <button class="ast ast-btn" data-nav="/my-submissions">
+      <button class="ast ast-btn" data-nav="/my-tasks" data-act="settaskfilter" data-id="submitted">
         <div class="n" style="color:#f5a623">${mySubmitted.length}</div>
         <div class="k">In Review</div>
         <div class="dl">${icon('clock')} leader / Miss Maha</div>
       </button>
-      <button class="ast ast-btn" data-nav="/my-submissions">
+      <button class="ast ast-btn" data-nav="/my-tasks" data-act="settaskfilter" data-id="done">
         <div class="n" style="color:#1f9d63">${myApproved.length}</div>
         <div class="k">Completed</div>
         <div class="dl">${icon('checkCircle')} final approved</div>
@@ -764,6 +764,8 @@ function memberSubmissionsView() {
 
 /* ============================================================
    MEMBER: MY TASKS (/my-tasks)
+   Includes claimed tasks AND submitted work history inline —
+   no separate My Submissions page for members.
    ============================================================ */
 function myTasksView() {
   const ctx = roleContext();
@@ -777,7 +779,7 @@ function myTasksView() {
   let list = mineAll;
   if (f === 'active') list = mineAll.filter(x => x.unit.workflowStatus === 'in_progress');
   else if (f === 'revision') list = mineAll.filter(x => x.unit.workflowStatus === 'leader_revision' || x.unit.workflowStatus === 'admin_revision');
-  else if (f === 'submitted') list = mineAll.filter(x => x.unit.workflowStatus === 'submitted' || x.unit.workflowStatus === 'forwarded_to_admin');
+  else if (f === 'submitted') list = mineAll.filter(x => (x.unit.submissions || []).length > 0 || x.unit.workflowStatus === 'submitted' || x.unit.workflowStatus === 'forwarded_to_admin');
   else if (f === 'done') list = mineAll.filter(x => x.unit.workflowStatus === 'approved');
 
   const cnt = (fn) => mineAll.filter(fn).length;
@@ -787,9 +789,9 @@ function myTasksView() {
     <div>
       <span class="kicker">My Tasks · ${esc(teamNameByKey(deptId))}</span>
       <h1 class="ed-display" style="margin-top:8px">My Tasks<em style="color:var(--accent)">.</em></h1>
-      <p class="ed-sub">${mineAll.length} claimed task${mineAll.length === 1 ? '' : 's'} in ${esc(teamNameByKey(deptId))} · ${availCount} available to claim</p>
+      <p class="ed-sub">${mineAll.length} claimed task${mineAll.length === 1 ? '' : 's'} & submissions in ${esc(teamNameByKey(deptId))} · ${availCount} available to claim</p>
     </div>
-    <button class="btn primary" data-nav="/available-tasks">${icon('inbox')} Available Tasks (${availCount})</button>
+    <button class="btn primary" data-nav="/available-tasks">${icon('inbox')} Claim Task (${availCount})</button>
   </header>
 
   ${deptSwitcherBar(ctx)}
@@ -799,42 +801,17 @@ function myTasksView() {
       ['all', 'All Mine', mineAll.length],
       ['active', 'In Progress', cnt(x => x.unit.workflowStatus === 'in_progress')],
       ['revision', 'Revision Needed', cnt(x => x.unit.workflowStatus === 'leader_revision' || x.unit.workflowStatus === 'admin_revision')],
-      ['submitted', 'In Review', cnt(x => x.unit.workflowStatus === 'submitted' || x.unit.workflowStatus === 'forwarded_to_admin')],
+      ['submitted', 'Submitted', cnt(x => (x.unit.submissions || []).length > 0 || x.unit.workflowStatus === 'submitted' || x.unit.workflowStatus === 'forwarded_to_admin')],
       ['done', 'Completed', cnt(x => x.unit.workflowStatus === 'approved')]
     ].map(([k, lbl, n]) => `<button class="${f === k ? 'on' : ''}" data-act="filter" data-id="${k}">${lbl} <span style="opacity:.55">${n}</span></button>`).join('')}
   </div>
 
   <div class="task-list-grid" style="margin-top:16px">
-    ${list.length ? list.map(({ unit, parent }) => workUnitCard(unit, parent, ctx)).join('') : emptyState('tasks', 'No tasks here yet', 'Claim an available task in ' + teamNameByKey(deptId) + ' to start working.', 'Browse Available Tasks', 'go', '/available-tasks')}
-  </div>`;
-}
-
-/* ============================================================
-   MEMBER: MY SUBMISSIONS (/my-submissions)
-   ============================================================ */
-function mySubmissionsView() {
-  const ctx = roleContext();
-  if (ctx.activeRole !== 'member') return '';
-  const deptId = ctx.activeDept;
-  const u = ctx.user;
-  const items = deptWorkUnits(deptId).filter(({ unit }) =>
-    unit.assignee === u.id && (unit.submissions || []).length > 0
-  );
-
-  return `
-  <header style="padding:10px 0 4px">
-    <span class="kicker">My Submissions · ${esc(teamNameByKey(deptId))}</span>
-    <h1 class="ed-display" style="margin-top:8px">My Submissions<em style="color:var(--accent)">.</em></h1>
-    <p class="ed-sub">All work you have submitted in ${esc(teamNameByKey(deptId))}, including version history, leader feedback, and Miss Maha’s final decision.</p>
-  </header>
-
-  ${deptSwitcherBar(ctx)}
-
-  <div class="review-list" style="margin-top:16px">
-    ${items.length ? items.map(({ unit, parent }) => {
+    ${list.length ? list.map(({ unit, parent }) => {
       const subs = unit.submissions || [];
-      const latest = subs[subs.length - 1];
+      const latest = subs.length ? subs[subs.length - 1] : null;
       const needsRev = unit.workflowStatus === 'leader_revision' || unit.workflowStatus === 'admin_revision';
+      if (!latest) return workUnitCard(unit, parent, ctx);
       return `<article class="review-card card pad">
         <div class="rvc-top">
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
@@ -852,11 +829,11 @@ function mySubmissionsView() {
           <div class="rc-h">${icon('clock')} ${unit.workflowStatus === 'admin_revision' ? 'Revision from Miss Maha (via Team Leader)' : 'Revision from Team Leader'}</div>
           <div class="rc-b">${esc(unit.revisionNote)}</div>
         </div>` : ''}
-        <div class="rvc-sub-note"><b>Latest (v${latest.version} · ${esc(latest.at)}):</b> ${esc(latest.note)}</div>
+        <div class="rvc-sub-note"><b>Latest Submission (v${latest.version} · ${esc(latest.at)}):</b> ${esc(latest.note)}</div>
         ${(latest.files || []).length ? renderAttachmentList(latest.files) : ''}
-        <div class="hint" style="margin-top:8px">${icon('file')} ${subs.length} version${subs.length === 1 ? '' : 's'} submitted</div>
+        <div class="hint" style="margin-top:8px">${icon('file')} ${subs.length} version${subs.length === 1 ? '' : 's'} submitted · Due ${esc(unit.deadline)}</div>
       </article>`;
-    }).join('') : emptyState('upload', 'No submissions yet', 'Once you claim a task in ' + teamNameByKey(deptId) + ' and submit your work, every version and feedback appears here.', 'Go to My Tasks', 'go', '/my-tasks')}
+    }).join('') : emptyState('tasks', 'No tasks here yet', 'Claim an available task in ' + teamNameByKey(deptId) + ' to start working.', 'Claim Task', 'go', '/available-tasks')}
   </div>`;
 }
 
