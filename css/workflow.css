@@ -316,61 +316,73 @@
   min-height:140px;
   max-height:165px;
   padding:18px 18px 16px;
-  border-radius:18px;
-  border:1px solid var(--line);
-  background:linear-gradient(160deg, rgba(255,255,255,.065), rgba(255,255,255,.022));
-  box-shadow:0 6px 22px rgba(0,0,0,.18);
-  color:var(--text);
+  border-radius:30px;
+  border:1px solid rgba(255,255,255,.10);
+  background:#151515;
+  box-shadow:none;
+  color:#fff;
   text-align:left;
   cursor:pointer;
   overflow:hidden;
-  transition:transform .18s cubic-bezier(.2,.8,.2,1), border-color .18s ease, box-shadow .18s ease, background .18s ease;
+  transition:filter .18s ease, border-color .18s ease;
 }
 
-/* Override legacy base.css orange gradient on .ast:first-child inside dashboards */
+/* Featured first card — vibrant reference gradient */
 .role-kpi-grid .ast:first-child,
 .tm-stats .ast:first-child{
-  background:linear-gradient(160deg, rgba(255,90,46,.14), rgba(255,255,255,.025)) !important;
-  border-color:rgba(255,90,46,.28) !important;
-  color:var(--text) !important;
+  background:linear-gradient(120deg, #FF7043, #FF3D75, #B84DE8) !important;
+  border-color:transparent !important;
+  color:#fff !important;
+  box-shadow:none !important;
+}
+.role-kpi-grid .ast:first-child .n,
+.tm-stats .ast:first-child .n{
+  color:#fff !important;
 }
 .role-kpi-grid .ast:first-child .k,
+.tm-stats .ast:first-child .k{
+  color:rgba(255,255,255,.92) !important;
+}
 .role-kpi-grid .ast:first-child .dl,
-.tm-stats .ast:first-child .k,
 .tm-stats .ast:first-child .dl{
-  color:var(--muted) !important;
+  color:rgba(255,255,255,.82) !important;
+}
+.role-kpi-grid .ast:first-child .dl svg,
+.tm-stats .ast:first-child .dl svg{
+  color:rgba(255,255,255,.9) !important;
 }
 
-/* Subtle distinct top accents per card */
+/* Remove old top stripe bars for clean minimal dark appearance */
 .role-kpi-grid .ast::before,
 .stats-grid .stat-card::before{
-  content:"";
-  position:absolute;
-  top:0; left:0; right:0;
-  height:3px;
-  background:var(--kpi-accent, rgba(255,255,255,.16));
-  opacity:.85;
+  display:none;
+  content:none;
 }
-.role-kpi-grid .ast:nth-child(1){ --kpi-accent:#ff5a2e; }
-.role-kpi-grid .ast:nth-child(2){ --kpi-accent:#5b9cff; }
-.role-kpi-grid .ast:nth-child(3){ --kpi-accent:#0f9b8e; }
-.role-kpi-grid .ast:nth-child(4){ --kpi-accent:#f5a623; }
-.role-kpi-grid .ast:nth-child(5){ --kpi-accent:#e0336b; }
-.role-kpi-grid .ast:nth-child(6){ --kpi-accent:#7c4dd6; }
+
+/* Accent palette matched to reference */
+.role-kpi-grid .ast:nth-child(1){ --kpi-accent:#ffffff; }
+.role-kpi-grid .ast:nth-child(2){ --kpi-accent:#FF7043; }
+.role-kpi-grid .ast:nth-child(3){ --kpi-accent:#C3AAFF; }
+.role-kpi-grid .ast:nth-child(4){ --kpi-accent:#35D07F; }
+.role-kpi-grid .ast:nth-child(5){ --kpi-accent:#FF7043; }
+.role-kpi-grid .ast:nth-child(6){ --kpi-accent:#35D07F; }
 
 .role-kpi-grid .ast.accent-kpi{
-  border-color:rgba(255,90,46,.32);
-  background:linear-gradient(160deg, rgba(255,90,46,.12), rgba(255,255,255,.022));
+  background:#151515;
+  border-color:rgba(255,255,255,.10);
 }
 
 .role-kpi-grid .ast:hover,
-.stats-grid .stat-card:hover{
-  transform:translateY(-3px);
-  border-color:var(--kpi-accent, var(--accent));
-  box-shadow:0 12px 28px rgba(0,0,0,.28);
+.stats-grid .stat-card:hover,
+.tm-stats .ast:hover{
+  filter:brightness(1.07);
+  border-color:rgba(255,255,255,.22);
+  box-shadow:none;
 }
-.role-kpi-grid .ast:active{
-  transform:translateY(-1px);
+.role-kpi-grid .ast:first-child:hover,
+.tm-stats .ast:first-child:hover{
+  filter:brightness(1.05);
+  border-color:transparent !important;
 }
 
 .role-kpi-grid .ast .n,
@@ -381,14 +393,15 @@
   letter-spacing:-.04em;
   line-height:1;
   font-variant-numeric:tabular-nums;
+  color:var(--kpi-accent, #fff);
 }
 .role-kpi-grid .ast .k,
 .tm-stats .ast .k{
   font-size:11px;
   font-weight:700;
-  letter-spacing:.09em;
+  letter-spacing:.1em;
   text-transform:uppercase;
-  color:var(--dim);
+  color:rgba(255,255,255,.68);
   margin-top:8px;
   line-height:1.25;
   display:-webkit-box;
@@ -399,7 +412,7 @@
 .role-kpi-grid .ast .dl,
 .tm-stats .ast .dl{
   font-size:11.5px;
-  color:var(--muted);
+  color:rgba(255,255,255,.55);
   margin-top:auto;
   padding-top:10px;
   display:flex;
@@ -413,24 +426,27 @@
   width:14px;
   height:14px;
   flex:0 0 14px;
-  color:var(--kpi-accent, var(--muted));
+  color:var(--kpi-accent, rgba(255,255,255,.65));
 }
 
-/* Light theme card contrast */
+/* Light theme card contrast (keeps featured card gradient identical) */
 [data-theme="light"] .role-kpi-grid .ast,
 [data-theme="light"] .role-kpi-grid .ast-btn,
 [data-theme="light"] .tm-stats .ast{
-  background:#fff;
-  border-color:rgba(15,15,24,.09);
-  box-shadow:0 4px 16px rgba(15,15,24,.055);
+  background:#151515;
+  border-color:rgba(255,255,255,.10);
+  box-shadow:none;
+  color:#fff;
 }
 [data-theme="light"] .role-kpi-grid .ast:first-child,
 [data-theme="light"] .tm-stats .ast:first-child{
-  background:linear-gradient(160deg, rgba(255,90,46,.08), #fff) !important;
-  border-color:rgba(255,90,46,.28) !important;
+  background:linear-gradient(120deg, #FF7043, #FF3D75, #B84DE8) !important;
+  border-color:transparent !important;
 }
 [data-theme="light"] .role-kpi-grid .ast:hover{
-  box-shadow:0 10px 26px rgba(15,15,24,.1);
+  filter:brightness(1.07);
+  border-color:rgba(255,255,255,.22);
+  box-shadow:none;
 }
 
 /* Team Management 5-card stats row */
