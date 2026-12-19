@@ -1739,106 +1739,314 @@ function settingsView() {
 }
 
 /* ============================================================
-   AI STUDIO (/ai-studio)
+   AI ASSISTANT (/ai-studio) — ALL ROLES, REAL /api/chat BACKEND
+   Never uses hardcoded fake AI replies.
    ============================================================ */
+function formatAiText(raw) {
+  let s = esc(raw || '');
+  s = s.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+  const lines = s.split('\n');
+  let out = '';
+  let inList = false;
+  lines.forEach(line => {
+    const m = line.match(/^\s*[-*•]\s+(.*)$/);
+    if (m) {
+      if (!inList) { out += '<ul>'; inList = true; }
+      out += `<li>${m[1]}</li>`;
+    } else {
+      if (inList) { out += '</ul>'; inList = false; }
+      out += line.trim() ? `<p style="margin:0 0 6px">${line}</p>` : '';
+    }
+  });
+  if (inList) out += '</ul>';
+  return out || s;
+}
+
+function getAiDeptKey(ctx) {
+  if (ctx.isAdmin) return state.aiDept || 'all';
+  if (ctx.isGuest) return 'guest';
+  if (state.aiDept && ctx.depts.includes(state.aiDept)) return state.aiDept;
+  return ctx.activeDept || 'general';
+}
+
+function aiSuggestedPrompts(ctx, deptKey) {
+  if (ctx.isAdmin) {
+    return [
+      'Plan a 3-department campaign for the School Annual Event',
+      'Draft clear instructions for the Photography Team Leader',
+      'Suggest creative themes for next month’s social media',
+      'Give me a checklist to review student media submissions'
+    ];
+  }
+  if (deptKey === 'photo') {
+    return [
+      'Best camera settings for indoor sports photography?',
+      'Give me 5 lighting tips for studio staff portraits',
+      'How should I compose opening ceremony event shots?',
+      'Suggest a clean Lightroom grading recipe for school events'
+    ];
+  }
+  if (deptKey === 'design') {
+    return [
+      'Suggest a bold color palette for a Book Fair A3 poster',
+      'How do I build strong typography hierarchy on an Instagram carousel?',
+      'Give me 3 creative concepts for a Winter Concert thumbnail',
+      'Print checklist: bleed, CMYK, and safe margins for A3 posters'
+    ];
+  }
+  if (deptKey === 'edit') {
+    return [
+      'Write a 60-second storyboard for an event highlight reel',
+      'Best transitions & pacing tips for a 30s vertical teaser',
+      'How do I sync 3 camera angles cleanly without drift?',
+      'Write punchy on-screen captions for our sports recap video'
+    ];
+  }
+  return [
+    'How do I start learning photography, design, or video editing?',
+    'Explain the rule of thirds with a simple school event example',
+    'What makes a good 30-second recap video?'
+  ];
+}
+
 function aiStudioView() {
   const ctx = roleContext();
-  const scopeLabel = ctx.isAdmin ? 'All departments' : ctx.isGuest ? 'Course & application' : `${teamNameByKey(ctx.activeDept)} (${ctx.activeRole === 'lead' ? 'Lead' : 'Member'})`;
-  const hasUserMsg = state.chat.some(m => m.role === 'user');
-  const chips = ctx.isAdmin
-    ? ['What is waiting for my approval?', 'Show team counts', 'Status of all tasks']
-    : ctx.activeRole === 'lead'
-      ? ['What needs my review?', 'What should I publish?', 'Available tasks']
-      : ctx.isGuest
-        ? ['What do I need to apply?', 'What does the design team do?']
-        : ['My active tasks', 'Available tasks', 'Any revisions requested?'];
+  const deptKey = getAiDeptKey(ctx);
+  const conv = Store.getAiConversation(ctx.user.id, deptKey);
+  const scopeLabel = deptKey === 'all' ? 'All departments' : deptKey === 'guest' ? 'Guest · Foundations' : teamNameByKey(deptKey);
+  const status = state.aiStatus || { checked: false, configured: false, model: '' };
+  const chips = aiSuggestedPrompts(ctx, deptKey);
+
+  const deptOptions = ctx.isAdmin
+    ? [['all', 'All Departments'], ['photo', 'Photography'], ['design', 'Graphic Design'], ['edit', 'Video Editing']]
+    : ctx.depts.length > 1
+      ? ctx.depts.map(d => [d, teamNameByKey(d)])
+      : [];
 
   return `
   <div class="chat-screen">
     <div class="chat-head">
-      <div class="page-head">
+      <div class="page-head" style="align-items:center;gap:12px;flex-wrap:wrap">
         <div>
-          <div class="eyebrow">AI Studio</div>
-          <h1 class="display">Ask Media Hub</h1>
+          <div class="eyebrow">Ask Media Hub · AI Assistant</div>
+          <h1 class="display">AI Assistant<em style="color:var(--accent)">.</em></h1>
         </div>
-        <span class="pill accent">${esc(scopeLabel)}</span>
+        <div class="ai-head-actions">
+          ${deptOptions.length ? `
+            <select class="fi ai-dept-sel" data-act="aidept" aria-label="AI Department Context">
+              ${deptOptions.map(([k, lbl]) => `<option value="${k}" ${deptKey === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
+            </select>` : `<span class="pill accent">${esc(scopeLabel)}</span>`}
+          <span class="ai-status-pill ${status.configured ? 'on' : 'off'}">
+            <i></i>${status.configured ? esc('Live · ' + (status.model || 'AI')) : 'API not configured'}
+          </span>
+          ${conv.length ? `<button type="button" class="btn sm ghost" data-act="clearai">${icon('trash')} Clear</button>` : ''}
+        </div>
       </div>
+      ${!status.configured ? `
+        <div class="ai-config-banner">
+          ${icon('lock')}
+          <div>
+            <b>Real AI backend is ready, not connected yet.</b>
+            <span>Start <code>node server.js</code> (or deploy <code>api/chat.js</code>) with <code>AI_API_KEY</code> set in your server environment. Optional: <code>AI_MODEL</code>, <code>AI_API_URL</code>. API keys are never exposed in the browser.</span>
+          </div>
+        </div>` : ''}
     </div>
+
     <div class="chat" id="chatLog">
-      ${hasUserMsg ? '' : `<div class="chat-intro">
+      <div class="chat-intro">
         <div class="ci-av">${icon('sparkle')}</div>
         <div class="ci-tx">
-          <div class="ci-t">Role-aware workspace assistant</div>
-          <div class="ci-s">Answers are computed live from your current role & department data.</div>
+          <div class="ci-t">Welcome, ${esc(ctx.user.name.split(' ')[0])} — ${esc(scopeLabel)} context</div>
+          <div class="ci-s">${ctx.isAdmin
+            ? 'Brainstorm campaigns, organize tasks, and draft instructions for all three departments.'
+            : ctx.isGuest
+              ? 'Ask questions about photography, graphic design, and video editing fundamentals.'
+              : `Ask for ${esc(teamNameByKey(ctx.activeDept === deptKey ? ctx.activeDept : deptKey))} techniques, scripts, palettes, concepts, and task help.`}</div>
         </div>
-      </div>`}
-      ${state.chat.map(m => m.role === 'user'
-        ? `<div class="msg user"><div class="bub">${m.html}</div></div>`
-        : `<div class="msg ai"><div class="ai-av">${icon('sparkle')}</div><div class="bub">${m.html}</div></div>`).join('')}
+      </div>
+
+      ${conv.map(m => {
+        if (m.role === 'user') {
+          return `<div class="msg user"><div class="bub">${esc(m.content)}</div></div>`;
+        }
+        if (m.role === 'error') {
+          return `<div class="msg ai"><div class="ai-av err">${icon('x')}</div><div class="bub err-bub">${esc(m.content)}</div></div>`;
+        }
+        return `<div class="msg ai"><div class="ai-av">${icon('sparkle')}</div><div class="bub">${formatAiText(m.content)}${m.model ? `<div class="ai-meta">${esc(m.model)}</div>` : ''}</div></div>`;
+      }).join('')}
+
+      ${state.aiLoading ? `
+        <div class="msg ai">
+          <div class="ai-av">${icon('sparkle')}</div>
+          <div class="bub ai-typing"><span></span><span></span><span></span><em>Thinking…</em></div>
+        </div>` : ''}
     </div>
+
     <div class="chat-dock">
       <div class="suggests">
-        ${chips.map(s => `<button class="suggest" data-act="ask" data-id="${encodeURIComponent(s)}">${esc(s)}</button>`).join('')}
+        ${chips.map(s => `<button type="button" class="suggest" data-act="ask" data-id="${encodeURIComponent(s)}">${esc(s)}</button>`).join('')}
       </div>
       <div class="composer">
         <div class="in">
-          <input id="chatInput" placeholder="Ask about tasks, reviews, submissions…">
-          <button class="send" data-act="chatsend">${icon('send')}</button>
+          <input id="chatInput" placeholder="Ask MediaHub AI about ${esc(scopeLabel)}…" ${state.aiLoading ? 'disabled' : ''}>
+          <button type="button" class="send" data-act="chatsend" ${state.aiLoading ? 'disabled' : ''} aria-label="Send message">${icon('send')}</button>
         </div>
-        <div class="hint">Mock assistant · local data only</div>
+        <div class="hint">Server-side API via <code>POST /api/chat</code> · Enter to send · No scripted fake replies</div>
       </div>
     </div>
   </div>`;
 }
 
-/* ---------------- library (preserved unrelated feature) ---------------- */
-function fileRow(f) {
-  const p = P(f.by);
-  return `<div class="file-row">
-    <div class="fr-thumb"><img src="${f.img}" alt=""><span class="fr-ty">${esc(f.kind)}</span></div>
-    <div class="fr-main">
-      <div class="fr-nm">${esc(f.name)}</div>
-      <div class="fr-meta">${esc(f.kind)} · ${esc(f.size)} · ${esc(p.name.split(' ')[0])} · ${esc(f.when)}</div>
+/* ============================================================
+   SHARED MEDIA LIBRARY (/library)
+   - Miss Maha: FULL management (upload, folders, categories, edit, delete)
+   - Everyone else: VIEW, PREVIEW, DOWNLOAD, COPY LINK ONLY
+   ============================================================ */
+function resTypeIcon(type) {
+  if (type === 'img') return 'camera';
+  if (type === 'vid') return 'film';
+  if (type === 'zip') return 'folder';
+  return 'file';
+}
+
+function visibilityLabel(v) {
+  return { all:'Public + Team', team:'All Team Members', photo:'Photography Only', design:'Graphic Design Only', edit:'Video Editing Only' }[v] || 'Team';
+}
+
+function libraryResourceCard(res, canManage) {
+  const uploader = Store.getUser(res.uploadedBy);
+  const folder = Store.getLibraryFolders().find(f => f.id === res.folderId);
+  const hasPreview = !!(res.src && (res.type === 'img' || String(res.src).startsWith('data:image')));
+
+  return `<article class="lib-rcard">
+    <div class="lr-thumb ${res.type}">
+      ${res.img || hasPreview
+        ? `<img src="${esc(res.src || res.img)}" alt="${esc(res.name)}">`
+        : `<div class="lr-ph">${icon(resTypeIcon(res.type))}</div>`}
+      <span class="lr-badge ${res.type}">${esc(res.kind || res.type.toUpperCase())}</span>
+      ${canManage ? `<span class="lr-vis">${esc(visibilityLabel(res.visibility))}</span>` : ''}
     </div>
-    <button class="fr-act" data-act="downloadasset" data-id="${f.id}" aria-label="Download">${icon('download')}</button>
-    <button class="fr-act" data-act="share" data-kind="asset" data-id="${f.id}" aria-label="Share">${icon('share')}</button>
-  </div>`;
+    <div class="lr-body">
+      <div class="lr-cat-row">
+        <span class="tag">${esc(res.category || 'Docs')}</span>
+        ${folder ? `<span class="lr-folder">${icon('folder')} ${esc(folder.name)}</span>` : ''}
+      </div>
+      <h3 class="lr-title">${esc(res.name)}</h3>
+      ${res.desc ? `<p class="lr-desc">${esc(res.desc)}</p>` : ''}
+      ${(res.tags || []).length ? `<div class="lr-tags">${res.tags.slice(0, 4).map(t => `<span>#${esc(t)}</span>`).join('')}</div>` : ''}
+      <div class="lr-meta">
+        <span>${esc(res.size || '—')}</span>
+        <span>·</span>
+        <span>${esc(res.uploadedAt || '—')}</span>
+        <span>·</span>
+        <span>${uploader ? esc(uploader.name.split(' ')[0]) : 'Miss Maha'}</span>
+      </div>
+      <div class="lr-actions">
+        <button type="button" class="btn sm ghost" data-act="previewres" data-id="${esc(res.id)}">${icon('eye')} Preview</button>
+        <button type="button" class="btn sm" data-act="downloadres" data-id="${esc(res.id)}">${icon('download')} Download</button>
+        <button type="button" class="icon-btn sm" data-act="copyreslink" data-id="${esc(res.id)}" title="Copy link" aria-label="Copy link">${icon('copy')}</button>
+        ${canManage ? `
+          <button type="button" class="icon-btn sm" data-act="openeditres" data-id="${esc(res.id)}" title="Edit / Replace" aria-label="Edit">${icon('pen')}</button>
+          <button type="button" class="icon-btn sm danger-ic" data-act="confirmdeleteres" data-id="${esc(res.id)}" title="Delete" aria-label="Delete">${icon('trash')}</button>
+        ` : ''}
+      </div>
+    </div>
+  </article>`;
 }
 
 function libraryView() {
+  const ctx = roleContext();
+  const u = ctx.user;
+  const canManage = Store.can.canManageLibrary(u);
   const tab = state.libTab || 'drive';
-  const cats = ['All','Brand','Intros','Templates','Colour','Docs'];
-  let items = Store.getLibrary();
-  if (state.cat !== 'All') items = items.filter(a => a.cat === state.cat);
-  if (state.query) items = items.filter(a => (a.name + ' ' + a.cat).toLowerCase().includes(state.query.toLowerCase()));
+  const folders = Store.getLibraryFolders();
+  const categories = ['All', ...Store.getLibraryCategories()];
+  const allVisible = Store.getLibraryResources(u);
+  const sectionItems = allVisible.filter(r => r.section === tab);
 
-  const assets = `
-    <div class="search">${icon('search')}<input id="libSearch" placeholder="Search logos, intros, templates…" value="${esc(state.query)}" data-act="search"></div>
-    <div class="chips wrap">${cats.map(c2 => `<button class="chip ${state.cat === c2 ? 'on' : ''}" data-act="cat" data-id="${c2}">${c2}</button>`).join('')}</div>
-    ${items.length ? '' : emptyState('library', 'No assets match', 'Clear filters to view all assets.', 'Clear filters', 'clearsearch', '')}
-    <div class="assets">
-      ${items.map(a => `<div class="asset">
-        <div class="ph" data-act="previewfile" data-name="${esc(a.name)}" data-src="${esc(a.img)}">
-          <img src="${a.img}" alt=""><span class="ty ${a.type}">${a.type === 'vid' ? 'Video' : a.type === 'img' ? 'Image' : 'File'}</span>
-        </div>
-        <div class="b"><div class="nm">${esc(a.name)}</div><div class="mt">${esc(a.kind)} · ${esc(a.size)}</div></div>
-      </div>`).join('')}
-    </div>`;
-
-  const drive = `
-    <div class="sec"><span class="sec-num">01</span><span class="sec-lbl">All files</span><span class="sec-line"></span><span class="sec-link">${Store.getDrive().length} files</span></div>
-    ${Store.getDrive().map(fileRow).join('')}`;
+  let items = sectionItems.slice();
+  if (tab === 'drive' && state.libFolder && state.libFolder !== 'all') {
+    items = items.filter(r => r.folderId === state.libFolder);
+  }
+  if (state.cat && state.cat !== 'All') {
+    items = items.filter(r => r.category === state.cat);
+  }
+  if (state.libType && state.libType !== 'all') {
+    items = items.filter(r => r.type === state.libType);
+  }
+  if (state.query) {
+    const q = state.query.toLowerCase();
+    items = items.filter(r => `${r.name} ${r.desc || ''} ${r.category || ''} ${(r.tags || []).join(' ')} ${r.fileName || ''}`.toLowerCase().includes(q));
+  }
+  const sort = state.libSort || 'newest';
+  if (sort === 'newest') items.sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+  else if (sort === 'oldest') items.sort((a, b) => String(a.uploadedAt || '').localeCompare(String(b.uploadedAt || '')));
+  else if (sort === 'name') items.sort((a, b) => a.name.localeCompare(b.name));
 
   return `
-  <header style="padding:10px 0 4px">
-    <span class="kicker">Shared Media Assets</span>
-    <h1 class="ed-display" style="margin-top:8px">Library<em style="color:var(--accent)">.</em></h1>
+  <header style="padding:10px 0 4px;display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <div>
+      <span class="kicker">${canManage ? 'Miss Maha · Full Management' : (ctx.isGuest ? 'Public Resources Only' : 'Shared Resources · View & Download')}</span>
+      <h1 class="ed-display" style="margin-top:8px">Library<em style="color:var(--accent)">.</em></h1>
+      <p class="ed-sub">${canManage ? 'Upload, organize, edit, and manage shared files across Team Drive and Assets.' : 'Browse, preview, search, and download shared resources approved by Miss Maha.'}</p>
+    </div>
+    ${canManage ? `
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${tab === 'drive'
+          ? `<button type="button" class="btn sm" data-act="opennewfolder">${icon('folder')} New Folder</button>`
+          : `<button type="button" class="btn sm" data-act="opennewcat">${icon('plus')} New Category</button>`}
+        <button type="button" class="btn primary" data-act="openuploadres">${icon('upload')} Upload New Resource</button>
+      </div>` : `<span class="pill todo">${icon('lock')} View & Download Only</span>`}
   </header>
+
   <div class="segment" style="margin-top:16px">
-    <button class="${tab === 'drive' ? 'on' : ''}" data-act="libtab" data-id="drive">${icon('folder')} Team Drive</button>
-    <button class="${tab === 'assets' ? 'on' : ''}" data-act="libtab" data-id="assets">${icon('layers')} Assets</button>
+    <button type="button" class="${tab === 'drive' ? 'on' : ''}" data-act="libtab" data-id="drive">${icon('folder')} Team Drive <span style="opacity:.6">${allVisible.filter(r => r.section === 'drive').length}</span></button>
+    <button type="button" class="${tab === 'assets' ? 'on' : ''}" data-act="libtab" data-id="assets">${icon('layers')} Assets <span style="opacity:.6">${allVisible.filter(r => r.section === 'assets').length}</span></button>
   </div>
-  ${tab === 'drive' ? drive : assets}`;
+
+  ${tab === 'drive' ? `
+    <div class="lib-folders">
+      <button type="button" class="lib-folder-pill ${(state.libFolder || 'all') === 'all' ? 'on' : ''}" data-act="libfolder" data-id="all">
+        ${icon('folder')} All Folders <span>${sectionItems.length}</span>
+      </button>
+      ${folders.map(f => {
+        const cnt = sectionItems.filter(r => r.folderId === f.id).length;
+        return `<button type="button" class="lib-folder-pill ${state.libFolder === f.id ? 'on' : ''}" data-act="libfolder" data-id="${esc(f.id)}">
+          ${icon('folder')} ${esc(f.name)} <span>${cnt}</span>
+        </button>`;
+      }).join('')}
+    </div>` : ''}
+
+  <div class="lib-toolbar">
+    <div class="search" style="flex:1;min-width:220px;margin:0">
+      ${icon('search')}
+      <input id="libSearch" placeholder="Search resources by name, tag, or type…" value="${esc(state.query || '')}" data-act="search">
+    </div>
+    <select class="fi lib-sel" data-act="libtype" aria-label="Filter by file type">
+      <option value="all" ${(state.libType || 'all') === 'all' ? 'selected' : ''}>All Types</option>
+      <option value="img" ${state.libType === 'img' ? 'selected' : ''}>Images</option>
+      <option value="vid" ${state.libType === 'vid' ? 'selected' : ''}>Videos</option>
+      <option value="pdf" ${state.libType === 'pdf' ? 'selected' : ''}>PDF / Docs</option>
+      <option value="zip" ${state.libType === 'zip' ? 'selected' : ''}>ZIP / Packs</option>
+      <option value="file" ${state.libType === 'file' ? 'selected' : ''}>Other Files</option>
+    </select>
+    <select class="fi lib-sel" data-act="libsort" aria-label="Sort resources">
+      <option value="newest" ${(state.libSort || 'newest') === 'newest' ? 'selected' : ''}>Sort: Newest</option>
+      <option value="oldest" ${state.libSort === 'oldest' ? 'selected' : ''}>Sort: Oldest</option>
+      <option value="name" ${state.libSort === 'name' ? 'selected' : ''}>Sort: Name A–Z</option>
+    </select>
+  </div>
+
+  <div class="chips wrap" style="margin-top:12px">
+    ${categories.map(c2 => `<button type="button" class="chip ${(state.cat || 'All') === c2 ? 'on' : ''}" data-act="cat" data-id="${esc(c2)}">${esc(c2)}</button>`).join('')}
+  </div>
+
+  ${items.length
+    ? `<div class="lib-grid">${items.map(r => libraryResourceCard(r, canManage)).join('')}</div>`
+    : emptyState('library', 'No resources match', 'Try clearing your search, folder, or category filters.', 'Clear filters', 'clearsearch', '')}
+
+  <div class="hint" style="margin-top:18px">${icon('lock')} Storage note: Prototype mode saves uploaded metadata and small image previews (≤450 KB) in browser <code>localStorage</code>. For permanent multi-user file hosting, connect an object storage backend (e.g. S3 / Supabase / Firebase Storage) via your API layer.</div>`;
 }
 
 /* ---------------- guest course & application ---------------- */

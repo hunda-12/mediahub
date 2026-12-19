@@ -2,7 +2,7 @@
    Note: Prototype-only client-side persistence. Swap this layer with a real API/backend for production. */
 
 const Store = (() => {
-  const STORAGE_KEY = 'mh-store-v2';
+  const STORAGE_KEY = 'mh-store-v3';
 
   const WORKFLOW_META = {
     assigned_to_lead:   { label: 'Assigned to Lead',     cls: 'todo',     short: 'To Publish',       step: 0 },
@@ -40,7 +40,7 @@ const Store = (() => {
 
   function makeInitialDB() {
     return {
-      version: 2,
+      version: 3,
       teams: deepClone(DATA.teams),
       deptOrder: deepClone(DATA.DEPT_ORDER),
       people: deepClone(DATA.people),
@@ -49,8 +49,12 @@ const Store = (() => {
       requests: deepClone(DATA.requests),
       activity: deepClone(DATA.activity),
       notifications: deepClone(DATA.notifications),
+      libraryFolders: deepClone(DATA.libraryFolders),
+      libraryCategories: deepClone(DATA.libraryCategories),
+      libraryResources: deepClone(DATA.libraryResources),
       library: deepClone(DATA.library),
       drive: deepClone(DATA.drive),
+      aiConversations: {},
       courseProgress: {},
       counters: { task: 100, sub: 100 }
     };
@@ -63,7 +67,11 @@ const Store = (() => {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.version === 2 && Array.isArray(parsed.tasks) && Array.isArray(parsed.people) && Array.isArray(parsed.memberships)) {
+        if (parsed && parsed.version === 3 && Array.isArray(parsed.tasks) && Array.isArray(parsed.people) && Array.isArray(parsed.memberships)) {
+          if (!Array.isArray(parsed.libraryFolders)) parsed.libraryFolders = deepClone(DATA.libraryFolders);
+          if (!Array.isArray(parsed.libraryCategories)) parsed.libraryCategories = deepClone(DATA.libraryCategories);
+          if (!Array.isArray(parsed.libraryResources)) parsed.libraryResources = deepClone(DATA.libraryResources);
+          if (!parsed.aiConversations || typeof parsed.aiConversations !== 'object') parsed.aiConversations = {};
           return parsed;
         }
       }
@@ -376,6 +384,18 @@ const Store = (() => {
     },
     canManageMembers(u) { return isAdmin(u); },
     canApproveJoinRequests(u) { return isAdmin(u); },
+    canManageLibrary(u) { return isAdmin(u); },
+    canUseAiAssistant(u) { return !!(u && u.active !== false); },
+    canViewLibraryResource(u, res) {
+      if (!u || !res || u.active === false) return false;
+      if (isAdmin(u)) return true;
+      const vis = res.visibility || 'team';
+      if (vis === 'all') return true;
+      if (isGuest(u)) return false; // Guests never see private team or dept resources
+      if (vis === 'team') return userDepts(u.id).length > 0;
+      if (['photo', 'design', 'edit'].includes(vis)) return isInDept(u.id, vis);
+      return false;
+    },
 
     // Back-compatible helper aliases pointing to the exact same guards
     createTask(u) { return this.canCreateTask(u); },
@@ -1116,10 +1136,187 @@ const Store = (() => {
     return typeof db.courseProgress[modNum] === 'boolean' ? db.courseProgress[modNum] : !!defaultDone;
   }
 
+  /* ---------------- Shared Media Library (Miss Maha manages; everyone authorized views/downloads) ---------------- */
+  function getLibraryFolders() {
+    if (!Array.isArray(db.libraryFolders)) db.libraryFolders = deepClone(DATA.libraryFolders);
+    return db.libraryFolders;
+  }
+
+  function getLibraryCategories() {
+    if (!Array.isArray(db.libraryCategories)) db.libraryCategories = deepClone(DATA.libraryCategories);
+    return db.libraryCategories;
+  }
+
+  function getLibraryResources(actor) {
+    if (!Array.isArray(db.libraryResources)) db.libraryResources = deepClone(DATA.libraryResources);
+    if (!actor) return db.libraryResources;
+    return db.libraryResources.filter(r => can.canViewLibraryResource(actor, r));
+  }
+
+  function getLibraryResource(resId, actor) {
+    const list = getLibraryResources();
+    const res = list.find(r => r.id === resId) || null;
+    if (!res) return null;
+    if (actor && !can.canViewLibraryResource(actor, res)) return null;
+    return res;
+  }
+
+  function createLibraryFolder(payload, actor) {
+    if (!can.canManageLibrary(actor)) return { ok: false, error: 'Access denied. Only Miss Maha can create folders.' };
+    const name = (payload.name || '').trim();
+    if (!name) return { ok: false, error: 'Folder name is required.' };
+    const folders = getLibraryFolders();
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || uid('fld');
+    if (folders.some(f => f.name.toLowerCase() === name.toLowerCase())) {
+      return { ok: false, error: 'A folder with this name already exists.' };
+    }
+    const folder = {
+      id: folders.some(f => f.id === slug) ? uid('fld') : slug,
+      name,
+      dept: ['all','photo','design','edit'].includes(payload.dept) ? payload.dept : 'all',
+      desc: (payload.desc || '').trim() || 'Shared team folder.',
+      createdBy: actor.id,
+      createdAt: nowStamp().slice(0, 10)
+    };
+    folders.push(folder);
+    pushActivity(actor.id, `created Library folder “${name}”`);
+    saveDB();
+    return { ok: true, folder };
+  }
+
+  function createLibraryCategory(nameInput, actor) {
+    if (!can.canManageLibrary(actor)) return { ok: false, error: 'Access denied. Only Miss Maha can create categories.' };
+    const name = (nameInput || '').trim();
+    if (!name) return { ok: false, error: 'Category name is required.' };
+    const cats = getLibraryCategories();
+    if (cats.some(c => c.toLowerCase() === name.toLowerCase())) {
+      return { ok: false, error: 'This category already exists.' };
+    }
+    cats.push(name);
+    pushActivity(actor.id, `added Library category “${name}”`);
+    saveDB();
+    return { ok: true, category: name };
+  }
+
+  function addLibraryResource(payload, actor) {
+    if (!can.canManageLibrary(actor)) return { ok: false, error: 'Access denied. Only Miss Maha can upload resources.' };
+    const name = (payload.name || '').trim();
+    if (!name) return { ok: false, error: 'Resource name is required.' };
+    const list = getLibraryResources();
+    const tags = Array.isArray(payload.tags)
+      ? payload.tags
+      : String(payload.tags || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+    const res = {
+      id: uid('res'),
+      section: payload.section === 'assets' ? 'assets' : 'drive',
+      folderId: payload.folderId || 'shared',
+      category: payload.category || 'Docs',
+      name,
+      desc: (payload.desc || '').trim(),
+      fileName: payload.fileName || name,
+      kind: (payload.kind || 'FILE').toUpperCase(),
+      type: payload.type || 'file',
+      size: payload.size || '',
+      sizeBytes: payload.sizeBytes || 0,
+      tags,
+      visibility: ['all','team','photo','design','edit'].includes(payload.visibility) ? payload.visibility : 'team',
+      uploadedBy: actor.id,
+      uploadedAt: nowStamp().slice(0, 10),
+      img: payload.src || payload.img || '',
+      src: payload.src || '',
+      storageMode: payload.storageMode || 'local-prototype'
+    };
+    list.unshift(res);
+    pushActivity(actor.id, `uploaded “${res.name}” to Library (${res.section === 'assets' ? 'Assets' : 'Team Drive'})`);
+    const saved = saveDB();
+    return { ok: true, resource: res, saved };
+  }
+
+  function updateLibraryResource(resId, patch, actor) {
+    if (!can.canManageLibrary(actor)) return { ok: false, error: 'Access denied. Only Miss Maha can edit resources.' };
+    const list = getLibraryResources();
+    const res = list.find(r => r.id === resId);
+    if (!res) return { ok: false, error: 'Resource not found.' };
+    if (patch.name !== undefined) {
+      const clean = String(patch.name).trim();
+      if (!clean) return { ok: false, error: 'Resource name cannot be empty.' };
+      res.name = clean;
+    }
+    if (patch.desc !== undefined) res.desc = String(patch.desc).trim();
+    if (patch.section === 'assets' || patch.section === 'drive') res.section = patch.section;
+    if (patch.folderId) res.folderId = patch.folderId;
+    if (patch.category) res.category = patch.category;
+    if (patch.visibility && ['all','team','photo','design','edit'].includes(patch.visibility)) res.visibility = patch.visibility;
+    if (patch.tags !== undefined) {
+      res.tags = Array.isArray(patch.tags)
+        ? patch.tags
+        : String(patch.tags || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+    }
+    if (patch.replaceFile) {
+      res.fileName = patch.replaceFile.name || res.fileName;
+      res.kind = (patch.replaceFile.kind || res.kind).toUpperCase();
+      res.type = patch.replaceFile.type || res.type;
+      res.size = patch.replaceFile.size || res.size;
+      res.sizeBytes = patch.replaceFile.sizeBytes || res.sizeBytes;
+      if (patch.replaceFile.src) { res.src = patch.replaceFile.src; res.img = patch.replaceFile.src; }
+      res.updatedAt = nowStamp().slice(0, 10);
+    }
+    pushActivity(actor.id, `updated Library resource “${res.name}”`);
+    saveDB();
+    return { ok: true, resource: res };
+  }
+
+  function deleteLibraryResource(resId, actor) {
+    if (!can.canManageLibrary(actor)) return { ok: false, error: 'Access denied. Only Miss Maha can delete resources.' };
+    const list = getLibraryResources();
+    const idx = list.findIndex(r => r.id === resId);
+    if (idx === -1) return { ok: false, error: 'Resource not found.' };
+    const removed = list.splice(idx, 1)[0];
+    pushActivity(actor.id, `deleted Library resource “${removed.name}”`);
+    saveDB();
+    return { ok: true, resource: removed };
+  }
+
+  /* ---------------- Persistent AI Assistant conversations ---------------- */
+  function aiKey(userId, deptKey) {
+    return `${userId}::${deptKey || 'general'}`;
+  }
+
+  function getAiConversation(userId, deptKey) {
+    if (!db.aiConversations || typeof db.aiConversations !== 'object') db.aiConversations = {};
+    const k = aiKey(userId, deptKey);
+    if (!Array.isArray(db.aiConversations[k])) db.aiConversations[k] = [];
+    return db.aiConversations[k];
+  }
+
+  function appendAiMessage(userId, deptKey, msg) {
+    const conv = getAiConversation(userId, deptKey);
+    conv.push({
+      id: uid('aim'),
+      role: msg.role === 'user' ? 'user' : msg.role === 'error' ? 'error' : 'assistant',
+      content: String(msg.content || ''),
+      at: nowStamp(),
+      model: msg.model || null
+    });
+    if (conv.length > 60) conv.splice(0, conv.length - 60);
+    saveDB();
+    return conv;
+  }
+
+  function clearAiConversation(userId, deptKey) {
+    if (!db.aiConversations || typeof db.aiConversations !== 'object') db.aiConversations = {};
+    db.aiConversations[aiKey(userId, deptKey)] = [];
+    saveDB();
+    return [];
+  }
+
   return {
     WORKFLOW_META,
     getDB, getTeams, getDeptOrder, getPeople, getMemberships, getTasks, getRequests,
     getActivity, getLibrary, getDrive,
+    getLibraryFolders, getLibraryCategories, getLibraryResources, getLibraryResource,
+    createLibraryFolder, createLibraryCategory, addLibraryResource, updateLibraryResource, deleteLibraryResource,
+    getAiConversation, appendAiMessage, clearAiConversation,
     getUser, getDeptLeader, getDeptLeaderIds, getDeptMemberIds,
     isActiveUser, userMemberships, userDepts, leadDepts, memberDepts,
     isAdmin, isGuest, isLeadOf, isMemberOf, isInDept, hasAnyLeadRole, hasAnyMemberRole,

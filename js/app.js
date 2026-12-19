@@ -79,7 +79,17 @@ const state = {
   stagedFiles: [],      // Files staged in member submission form
   subNoteDraft: '',
   showAllAccts: false,
-  libTab: 'drive'
+  libTab: 'drive',
+  libFolder: 'all',
+  libType: 'all',
+  libSort: 'newest',
+  uploadModal: null,
+  editResModal: null,
+  folderModal: null,
+  catModal: null,
+  aiDept: null,
+  aiLoading: false,
+  aiStatus: { checked: false, configured: false, model: '' }
 };
 
 function applyTheme(t, persist) {
@@ -125,7 +135,8 @@ function navFor(ctx) {
     return [
       { path:'/course', label:'Course', icon:'play' },
       { path:'/status', label:'Status', icon:'file' },
-      { path:'/ai-studio', label:'AI Studio', icon:'sparkle' },
+      { path:'/library', label:'Library', icon:'library' },
+      { path:'/ai-studio', label:'AI Assistant', icon:'sparkle' },
       { path:'/settings', label:'Settings', icon:'settings' }
     ];
   }
@@ -138,6 +149,8 @@ function navFor(ctx) {
       { path:'/submission-reviews', label:'Submission Reviews', icon:'shield' },
       { path:'/join-requests', label:'Join Requests', icon:'userPlus' },
       { path:'/team-management', label:'Team Management', icon:'users' },
+      { path:'/library', label:'Library', icon:'library' },
+      { path:'/ai-studio', label:'AI Assistant', icon:'sparkle' },
       { path:'/settings', label:'Settings', icon:'settings' }
     ];
   }
@@ -149,7 +162,8 @@ function navFor(ctx) {
       { path:'/available-tasks', label:'Available Tasks', icon:'inbox' },
       { path:'/member-submissions', label:'Member Submissions', icon:'eye' },
       { path:'/my-team', label:'My Team', icon:'users' },
-      { path:'/ai-studio', label:'AI Studio', icon:'sparkle' },
+      { path:'/library', label:'Library', icon:'library' },
+      { path:'/ai-studio', label:'AI Assistant', icon:'sparkle' },
       { path:'/settings', label:'Settings', icon:'settings' }
     ];
   }
@@ -160,13 +174,16 @@ function navFor(ctx) {
       { path:'/my-tasks', label:'My Tasks', icon:'tasks' },
       { path:'/available-tasks', label:'Available Tasks', icon:'inbox' },
       { path:'/my-submissions', label:'My Submissions', icon:'upload' },
-      { path:'/ai-studio', label:'AI Studio', icon:'sparkle' },
+      { path:'/library', label:'Library', icon:'library' },
+      { path:'/ai-studio', label:'AI Assistant', icon:'sparkle' },
       { path:'/settings', label:'Settings', icon:'settings' }
     ];
   }
   // Account with no departments assigned yet
   return [
     { path:'/dashboard', label:'Dashboard', icon:'home' },
+    { path:'/library', label:'Library', icon:'library' },
+    { path:'/ai-studio', label:'AI Assistant', icon:'sparkle' },
     { path:'/settings', label:'Settings', icon:'settings' }
   ];
 }
@@ -187,11 +204,11 @@ const ROUTE_ALIASES = {
 };
 
 const ROLE_ALLOWED_ROUTES = {
-  admin:  ['/dashboard','/create-task','/all-tasks','/submission-reviews','/join-requests','/team-management','/settings','/library'],
-  lead:   ['/dashboard','/assigned-tasks','/available-tasks','/member-submissions','/my-team','/ai-studio','/settings','/library'],
-  member: ['/dashboard','/my-tasks','/available-tasks','/my-submissions','/ai-studio','/settings','/library'],
-  guest:  ['/course','/status','/apply','/ai-studio','/settings'],
-  none:   ['/dashboard','/settings']
+  admin:  ['/dashboard','/create-task','/all-tasks','/submission-reviews','/join-requests','/team-management','/library','/ai-studio','/settings'],
+  lead:   ['/dashboard','/assigned-tasks','/available-tasks','/member-submissions','/my-team','/library','/ai-studio','/settings'],
+  member: ['/dashboard','/my-tasks','/available-tasks','/my-submissions','/library','/ai-studio','/settings'],
+  guest:  ['/course','/status','/apply','/library','/ai-studio','/settings'],
+  none:   ['/dashboard','/library','/ai-studio','/settings']
 };
 
 function normalizePath(path, ctx) {
@@ -242,7 +259,7 @@ function pageTitle(path) {
     '/my-team':'My Team',
     '/my-tasks':'My Tasks',
     '/my-submissions':'My Submissions',
-    '/ai-studio':'AI Studio',
+    '/ai-studio':'AI Assistant',
     '/settings':'Settings',
     '/library':'Library',
     '/course':'Course',
@@ -272,6 +289,10 @@ function closeOverlays() {
   state.profileModalId = null;
   state.confirmModal = null;
   state.previewFile = null;
+  state.uploadModal = null;
+  state.editResModal = null;
+  state.folderModal = null;
+  state.catModal = null;
   state.share = null;
   state.notifOpen = false;
   renderOverlays();
@@ -303,6 +324,7 @@ function go(rawPath, opts = {}) {
   state.stagedFiles = [];
   state.subNoteDraft = '';
   if (path === '/create-task' && !state.compose) initComposeDraft();
+  if (path === '/ai-studio' && !state.aiStatus.checked) checkAiBackendStatus();
   if (location.hash !== '#' + path) {
     try { history.replaceState(null, '', '#' + path); }
     catch (e) { location.hash = path; }
@@ -530,6 +552,10 @@ function renderOverlays() {
   if (!box) return;
   if (state.previewFile) { renderFilePreview(box); return; }
   if (state.confirmModal) { renderConfirmModal(box); return; }
+  if (state.uploadModal) { renderUploadResModal(box); return; }
+  if (state.editResModal) { renderEditResModal(box); return; }
+  if (state.folderModal) { renderNewFolderModal(box); return; }
+  if (state.catModal) { renderNewCatModal(box); return; }
   if (state.profileModalId) { renderProfileModal(box); return; }
   if (state.editMemberId) { renderEditMemberModal(box); return; }
   if (state.addMemberModal) { renderAddMemberModal(box); return; }
@@ -758,40 +784,323 @@ function renderShareSheet(box) {
     </div>`;
 }
 
-/* ---------------- AI Studio assistant ---------------- */
-function seedChat(ctx) {
-  return [{ role:'ai', html: aiReply('summary', ctx) }];
+/* ============================================================
+   LIBRARY MODALS (Upload, Edit/Replace, Folder, Category)
+   Every action strictly checks Store.can.canManageLibrary()
+   ============================================================ */
+function detectFileType(fileName, mimeType) {
+  const m = String(mimeType || '').toLowerCase();
+  const ext = String(fileName || '').split('.').pop().toLowerCase();
+  if (m.startsWith('image/') || ['jpg','jpeg','png','gif','webp','svg','psd'].includes(ext)) return { type:'img', kind: ext.toUpperCase() || 'IMG' };
+  if (m.startsWith('video/') || ['mp4','mov','webm','mkv','avi'].includes(ext)) return { type:'vid', kind: ext.toUpperCase() || 'VID' };
+  if (m === 'application/pdf' || ext === 'pdf') return { type:'pdf', kind:'PDF' };
+  if (['zip','rar','7z','tar','gz'].includes(ext)) return { type:'zip', kind: ext.toUpperCase() };
+  return { type:'file', kind: (ext || 'FILE').toUpperCase().slice(0, 6) };
 }
 
-function aiReply(q, ctx) {
-  const ql = (q || '').toLowerCase();
-  if (ctx.isGuest) return `Finish Media Team Foundations (6 modules) and click Request to Join the Media Team. Miss Maha reviews applications in Join Requests.`;
-  const units = deptWorkUnits(ctx.isAdmin ? 'all' : ctx.activeDept);
-  if (ql.includes('approval') || ql.includes('waiting')) {
-    const list = units.filter(x => x.unit.workflowStatus === 'forwarded_to_admin');
-    return list.length
-      ? `<b>${list.length}</b> submission(s) waiting for final approval:<ul>${list.map(({ unit }) => `<li><b>${esc(unit.title)}</b> (${esc(teamNameByKey(unit.dept))})</li>`).join('')}</ul>`
-      : `Nothing is waiting for final approval right now.`;
+function readLibraryFiles(fileList, cb) {
+  const files = Array.from(fileList || []);
+  if (!files.length) { cb([]); return; }
+  const out = [];
+  let done = 0;
+  files.forEach(file => {
+    const info = detectFileType(file.name, file.type);
+    const entry = {
+      name: file.name,
+      mimeType: file.type || '',
+      type: info.type,
+      kind: info.kind,
+      size: fmtBytes(file.size),
+      sizeBytes: file.size
+    };
+    if (file.type && file.type.startsWith('image/') && file.size <= 450 * 1024) {
+      const reader = new FileReader();
+      reader.onload = () => { entry.src = reader.result; out.push(entry); if (++done === files.length) cb(out); };
+      reader.onerror = () => { out.push(entry); if (++done === files.length) cb(out); };
+      reader.readAsDataURL(file);
+    } else {
+      out.push(entry);
+      if (++done === files.length) cb(out);
+    }
+  });
+}
+
+function renderUploadResModal(box) {
+  const m = state.uploadModal;
+  if (!m || !Store.can.canManageLibrary(currentUser())) { state.uploadModal = null; renderOverlays(); return; }
+  const folders = Store.getLibraryFolders();
+  const cats = Store.getLibraryCategories();
+
+  box.innerHTML = `
+  <div class="overlay" data-act="closemodal"></div>
+  <div class="sheet compose-sheet wide-sheet">
+    <div class="grab"></div>
+    <div class="sheet-head">
+      <div><div class="eyebrow">Miss Maha · Shared Library</div><h2>Upload New Resource</h2></div>
+      <button class="icon-btn" data-act="closemodal" aria-label="Close">${icon('x')}</button>
+    </div>
+    <div class="cs-body">
+      ${m.error ? `<div class="form-error">${esc(m.error)}</div>` : ''}
+      <label class="fl">Select File(s) — images, videos, PDFs, ZIPs, docs (multiple supported, max 100 MB each)</label>
+      <label class="file-drop">
+        <input type="file" id="libUploadInput" multiple data-act="libpickfiles" />
+        ${icon('upload')}
+        <span>${m.files.length ? `${m.files.length} file(s) selected — click to add more` : 'Choose one or more files to upload'}</span>
+      </label>
+      ${m.files.length ? `<div class="staged-list">${m.files.map((f, i) => `
+        <div class="staged-item">
+          ${f.src ? `<img src="${esc(f.src)}" alt="">` : `<div class="si-ic">${icon(resTypeIcon(f.type))}</div>`}
+          <div class="grow"><b>${esc(f.name)}</b><span>${esc(f.kind)} · ${esc(f.size)}</span></div>
+          <button type="button" class="icon-btn sm" data-act="libremfile" data-id="${i}">${icon('x')}</button>
+        </div>`).join('')}</div>` : ''}
+
+      <div class="form-row-2">
+        <div>
+          <label class="fl" for="ulSection">Section</label>
+          <select class="fi" id="ulSection" data-act="ulfield" data-field="section">
+            <option value="drive" ${m.section === 'drive' ? 'selected' : ''}>Team Drive</option>
+            <option value="assets" ${m.section === 'assets' ? 'selected' : ''}>Assets</option>
+          </select>
+        </div>
+        <div>
+          <label class="fl" for="ulFolder">Destination Folder</label>
+          <select class="fi" id="ulFolder" data-act="ulfield" data-field="folderId">
+            ${folders.map(f => `<option value="${esc(f.id)}" ${m.folderId === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+
+      <label class="fl" for="ulName">Resource Name <span class="opt">leave blank to use file name</span></label>
+      <input class="fi" id="ulName" data-act="ulinput" data-field="name" placeholder="e.g. Official MediaHub Logo Pack" value="${esc(m.name)}" />
+
+      <label class="fl" for="ulDesc">Description <span class="opt">optional</span></label>
+      <textarea class="fi ta" style="min-height:68px" id="ulDesc" data-act="ulinput" data-field="desc" placeholder="What is this resource and how should the team use it?">${esc(m.desc)}</textarea>
+
+      <div class="form-row-2">
+        <div>
+          <label class="fl" for="ulCat">Category</label>
+          <select class="fi" id="ulCat" data-act="ulfield" data-field="category">
+            ${cats.map(c => `<option value="${esc(c)}" ${m.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="fl" for="ulVis">Visibility</label>
+          <select class="fi" id="ulVis" data-act="ulfield" data-field="visibility">
+            <option value="team" ${m.visibility === 'team' ? 'selected' : ''}>All Team Members</option>
+            <option value="all" ${m.visibility === 'all' ? 'selected' : ''}>Public + Team (incl. Guests)</option>
+            <option value="photo" ${m.visibility === 'photo' ? 'selected' : ''}>Photography Only</option>
+            <option value="design" ${m.visibility === 'design' ? 'selected' : ''}>Graphic Design Only</option>
+            <option value="edit" ${m.visibility === 'edit' ? 'selected' : ''}>Video Editing Only</option>
+          </select>
+        </div>
+      </div>
+
+      <label class="fl" for="ulTags">Tags <span class="opt">comma-separated</span></label>
+      <input class="fi" id="ulTags" data-act="ulinput" data-field="tags" placeholder="e.g. logo, poster, print, 2026" value="${esc(m.tags)}" />
+
+      ${m.progress > 0 ? `<div class="ul-prog"><div class="bar"><i style="width:${m.progress}%"></i></div><span>Uploading ${m.progress}%…</span></div>` : ''}
+      <div class="hint">${icon('lock')} Prototype storage: metadata & small image previews (≤450 KB) save in <code>localStorage</code>. Connect S3/Supabase/Firebase for permanent large-file hosting.</div>
+    </div>
+    <div class="cs-actions">
+      <button type="button" class="btn" data-act="closemodal">Cancel</button>
+      <button type="button" class="btn primary" data-act="submituploadres" ${m.uploading ? 'disabled' : ''}>${icon('upload')} Upload ${m.files.length > 1 ? `(${m.files.length} Files)` : 'Resource'}</button>
+    </div>
+  </div>`;
+}
+
+function renderEditResModal(box) {
+  const m = state.editResModal;
+  if (!m || !Store.can.canManageLibrary(currentUser())) { state.editResModal = null; renderOverlays(); return; }
+  const folders = Store.getLibraryFolders();
+  const cats = Store.getLibraryCategories();
+
+  box.innerHTML = `
+  <div class="overlay" data-act="closemodal"></div>
+  <div class="sheet compose-sheet wide-sheet">
+    <div class="grab"></div>
+    <div class="sheet-head">
+      <div><div class="eyebrow">Edit / Replace Resource</div><h2>${esc(m.name)}</h2></div>
+      <button class="icon-btn" data-act="closemodal" aria-label="Close">${icon('x')}</button>
+    </div>
+    <div class="cs-body">
+      ${m.error ? `<div class="form-error">${esc(m.error)}</div>` : ''}
+      <label class="fl">Resource Name</label>
+      <input class="fi" data-act="erinput" data-field="name" value="${esc(m.name)}" />
+      <label class="fl">Description</label>
+      <textarea class="fi ta" style="min-height:68px" data-act="erinput" data-field="desc">${esc(m.desc)}</textarea>
+      <div class="form-row-2">
+        <div><label class="fl">Section</label><select class="fi" data-act="erfield" data-field="section">
+          <option value="drive" ${m.section === 'drive' ? 'selected' : ''}>Team Drive</option>
+          <option value="assets" ${m.section === 'assets' ? 'selected' : ''}>Assets</option>
+        </select></div>
+        <div><label class="fl">Folder</label><select class="fi" data-act="erfield" data-field="folderId">
+          ${folders.map(f => `<option value="${esc(f.id)}" ${m.folderId === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}
+        </select></div>
+      </div>
+      <div class="form-row-2">
+        <div><label class="fl">Category</label><select class="fi" data-act="erfield" data-field="category">
+          ${cats.map(c => `<option value="${esc(c)}" ${m.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+        </select></div>
+        <div><label class="fl">Visibility</label><select class="fi" data-act="erfield" data-field="visibility">
+          <option value="team" ${m.visibility === 'team' ? 'selected' : ''}>All Team Members</option>
+          <option value="all" ${m.visibility === 'all' ? 'selected' : ''}>Public + Team (incl. Guests)</option>
+          <option value="photo" ${m.visibility === 'photo' ? 'selected' : ''}>Photography Only</option>
+          <option value="design" ${m.visibility === 'design' ? 'selected' : ''}>Graphic Design Only</option>
+          <option value="edit" ${m.visibility === 'edit' ? 'selected' : ''}>Video Editing Only</option>
+        </select></div>
+      </div>
+      <label class="fl">Tags <span class="opt">comma-separated</span></label>
+      <input class="fi" data-act="erinput" data-field="tags" value="${esc(m.tags)}" />
+      <label class="fl">Replace File <span class="opt">optional</span></label>
+      <label class="file-drop">
+        <input type="file" data-act="libreplacefile" />
+        ${icon('upload')}
+        <span>${m.replaceFile ? `Selected replacement: ${esc(m.replaceFile.name)} (${esc(m.replaceFile.size)})` : 'Choose a new file to replace the existing one'}</span>
+      </label>
+    </div>
+    <div class="cs-actions">
+      <button type="button" class="btn" data-act="closemodal">Cancel</button>
+      <button type="button" class="btn primary" data-act="submiteditres">Save Changes</button>
+    </div>
+  </div>`;
+}
+
+function renderNewFolderModal(box) {
+  const m = state.folderModal;
+  if (!m || !Store.can.canManageLibrary(currentUser())) { state.folderModal = null; renderOverlays(); return; }
+  box.innerHTML = `
+  <div class="overlay" data-act="closemodal"></div>
+  <div class="sheet confirm-sheet">
+    <div class="grab"></div>
+    <div class="sheet-head"><div><div class="eyebrow">Team Drive</div><h2>New Folder</h2></div><button class="icon-btn" data-act="closemodal">${icon('x')}</button></div>
+    ${m.error ? `<div class="form-error">${esc(m.error)}</div>` : ''}
+    <label class="fl">Folder Name</label>
+    <input class="fi" id="nfName" placeholder="e.g. Graduation 2026" value="${esc(m.name)}" />
+    <label class="fl">Description <span class="opt">optional</span></label>
+    <input class="fi" id="nfDesc" placeholder="Short description…" value="${esc(m.desc)}" />
+    <div class="cs-actions" style="border-top:0;padding-top:16px">
+      <button type="button" class="btn" data-act="closemodal">Cancel</button>
+      <button type="button" class="btn primary" data-act="submitnewfolder">Create Folder</button>
+    </div>
+  </div>`;
+}
+
+function renderNewCatModal(box) {
+  const m = state.catModal;
+  if (!m || !Store.can.canManageLibrary(currentUser())) { state.catModal = null; renderOverlays(); return; }
+  box.innerHTML = `
+  <div class="overlay" data-act="closemodal"></div>
+  <div class="sheet confirm-sheet">
+    <div class="grab"></div>
+    <div class="sheet-head"><div><div class="eyebrow">Assets</div><h2>New Category</h2></div><button class="icon-btn" data-act="closemodal">${icon('x')}</button></div>
+    ${m.error ? `<div class="form-error">${esc(m.error)}</div>` : ''}
+    <label class="fl">Category Name</label>
+    <input class="fi" id="ncName" placeholder="e.g. Fonts" value="${esc(m.name)}" />
+    <div class="cs-actions" style="border-top:0;padding-top:16px">
+      <button type="button" class="btn" data-act="closemodal">Cancel</button>
+      <button type="button" class="btn primary" data-act="submitnewcat">Add Category</button>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   REAL AI ASSISTANT CLIENT (calls server-side /api/chat ONLY)
+   No hardcoded fake replies!
+   ============================================================ */
+function seedChat() { return []; }
+
+async function checkAiBackendStatus() {
+  state.aiStatus = { ...state.aiStatus, checked: true };
+  try {
+    const resp = await fetch('/api/chat', { method: 'GET' });
+    if (!resp.ok) {
+      state.aiStatus = { checked: true, configured: false, model: '' };
+    } else {
+      const data = await resp.json();
+      state.aiStatus = { checked: true, configured: !!data.configured, model: data.model || '' };
+    }
+  } catch (e) {
+    state.aiStatus = { checked: true, configured: false, model: '' };
   }
-  if (ql.includes('team count')) {
-    const uniq = new Set(Store.getMemberships().map(m => m.userId)).size;
-    return `<b>${uniq}</b> unique Media Team members across 3 departments:<ul>${Store.getDeptOrder().map(d => `<li><b>${esc(teamNameByKey(d))}</b>: ${new Set(Store.getMemberships().filter(m => m.deptId === d).map(m => m.userId)).size}</li>`).join('')}</ul>`;
+  if (state.route === '/ai-studio') render();
+}
+
+function buildAuthorizedWorkspaceSummary(ctx, deptKey) {
+  if (ctx.isGuest) return 'Guest learner viewing Media Team Foundations and public library assets only.';
+  if (ctx.isAdmin) {
+    const all = Store.getTasks();
+    const units = Store.allWorkUnits();
+    const awaiting = units.filter(x => x.unit.workflowStatus === 'forwarded_to_admin').length;
+    const reqs = Store.getRequests().length;
+    return `Admin view: ${all.length} total tasks, ${awaiting} submissions awaiting final approval, ${reqs} pending join requests.`;
   }
-  if (ql.includes('available')) {
-    const avList = units.filter(x => x.unit.workflowStatus === 'available' && !x.unit.assignee);
-    return avList.length ? `<b>${avList.length}</b> available task(s):<ul>${avList.slice(0, 6).map(({ unit }) => `<li><b>${esc(unit.title)}</b></li>`).join('')}</ul>` : `No available tasks right now.`;
+  const units = deptWorkUnits(deptKey);
+  const avail = units.filter(x => x.unit.workflowStatus === 'available' && !x.unit.assignee).length;
+  if (ctx.activeRole === 'lead' && deptKey === ctx.activeDept) {
+    const pub = units.filter(x => x.unit.workflowStatus === 'assigned_to_lead').length;
+    const rev = units.filter(x => x.unit.workflowStatus === 'submitted').length;
+    return `${teamNameByKey(deptKey)} Team Leader: ${pub} waiting to publish, ${rev} submissions waiting for review, ${avail} available tasks.`;
   }
-  if (ql.includes('publish')) {
-    const list = units.filter(x => x.unit.workflowStatus === 'assigned_to_lead');
-    return list.length ? `Waiting to be published:<ul>${list.map(({ unit }) => `<li><b>${esc(unit.title)}</b></li>`).join('')}</ul>` : `All assigned tasks have been published.`;
+  const mine = units.filter(x => x.unit.assignee === ctx.user.id && x.unit.workflowStatus !== 'approved').length;
+  return `${teamNameByKey(deptKey)} Member: ${mine} active claimed task(s), ${avail} available task(s) in this department.`;
+}
+
+async function sendAiPrompt(rawText) {
+  const ctx = roleContext();
+  if (!Store.can.canUseAiAssistant(ctx.user)) return;
+  const text = String(rawText || '').trim();
+  if (!text || state.aiLoading) return;
+
+  const deptKey = getAiDeptKey(ctx);
+  Store.appendAiMessage(ctx.user.id, deptKey, { role: 'user', content: text });
+  state.aiLoading = true;
+  render();
+
+  const history = Store.getAiConversation(ctx.user.id, deptKey)
+    .filter(m => m.role === 'user' || m.role === 'assistant')
+    .slice(-16)
+    .map(m => ({ role: m.role, content: m.content }));
+
+  try {
+    const resp = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        role: ctx.isAdmin ? 'admin' : ctx.isGuest ? 'guest' : ctx.activeRole,
+        dept: deptKey,
+        userName: ctx.user.name,
+        workspaceSummary: buildAuthorizedWorkspaceSummary(ctx, deptKey),
+        messages: history
+      })
+    });
+
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      const errMsg = data && data.error
+        ? data.error
+        : `AI endpoint unavailable (HTTP ${resp.status}). Start "node server.js" with AI_API_KEY configured on the server.`;
+      Store.appendAiMessage(ctx.user.id, deptKey, { role: 'error', content: errMsg });
+      if (data && data.code === 'AI_NOT_CONFIGURED') {
+        state.aiStatus = { checked: true, configured: false, model: '' };
+      }
+    } else {
+      state.aiStatus = { checked: true, configured: true, model: data.model || '' };
+      Store.appendAiMessage(ctx.user.id, deptKey, {
+        role: 'assistant',
+        content: data.reply,
+        model: data.model || ''
+      });
+    }
+  } catch (err) {
+    Store.appendAiMessage(ctx.user.id, deptKey, {
+      role: 'error',
+      content: 'Cannot reach /api/chat. On static hosts (like GitHub Pages), deploy api/chat.js or run "node server.js" locally with AI_API_KEY set in the server environment.'
+    });
+  } finally {
+    state.aiLoading = false;
+    state.focus = 'chatInput';
+    render();
   }
-  if (ql.includes('review') || ql.includes('revision')) {
-    const list = units.filter(x => ['submitted','leader_revision','admin_revision'].includes(x.unit.workflowStatus));
-    return list.length ? `In review / revision:<ul>${list.slice(0, 6).map(({ unit }) => `<li><b>${esc(unit.title)}</b> — ${esc((Store.WORKFLOW_META[unit.workflowStatus] || {}).label || '')}</li>`).join('')}</ul>` : `No items in review or revision.`;
-  }
-  if (ctx.isAdmin) return `Admin overview: <b>${Store.getTasks().length}</b> total tasks, <b>${units.filter(x => x.unit.workflowStatus === 'forwarded_to_admin').length}</b> waiting for final approval, <b>${Store.getRequests().length}</b> pending join requests.`;
-  if (ctx.activeRole === 'lead') return `${esc(teamNameByKey(ctx.activeDept))} Lead snapshot: <b>${units.filter(x => x.unit.workflowStatus === 'assigned_to_lead').length}</b> to publish, <b>${units.filter(x => x.unit.workflowStatus === 'submitted').length}</b> submissions to review.`;
-  return `${esc(teamNameByKey(ctx.activeDept))} Member snapshot: <b>${units.filter(x => x.unit.assignee === ctx.user.id && x.unit.workflowStatus !== 'approved').length}</b> active task(s), <b>${units.filter(x => x.unit.workflowStatus === 'available' && !x.unit.assignee).length}</b> available to claim.`;
 }
 
 /* ============================================================
@@ -903,7 +1212,17 @@ function handleClick(e) {
   if (act === 'notiftab') { state.notifTab = id; state.notifOpen = true; render(); return; }
 
   // Overlays
-  if (act === 'closemodal') { state.addMemberModal = null; state.editMemberId = null; state.profileModalId = null; renderOverlays(); return; }
+  if (act === 'closemodal') {
+    state.addMemberModal = null;
+    state.editMemberId = null;
+    state.profileModalId = null;
+    state.uploadModal = null;
+    state.editResModal = null;
+    state.folderModal = null;
+    state.catModal = null;
+    renderOverlays();
+    return;
+  }
   if (act === 'closeconfirm') { state.confirmModal = null; renderOverlays(); return; }
   if (act === 'executeconfirm') {
     const fn = state.confirmModal && state.confirmModal.onConfirm;
@@ -921,9 +1240,187 @@ function handleClick(e) {
   if (act === 'reviewtab') { state.reviewTab = id; render(); return; }
   if (act === 'leadsubtab') { state.leadSubTab = id; render(); return; }
   if (act === 'tmdept') { state.tmDept = id; render(); return; }
-  if (act === 'libtab') { state.libTab = id; state.cat = 'All'; state.query = ''; render(); return; }
+  if (act === 'libtab') { state.libTab = id; state.cat = 'All'; state.query = ''; state.libFolder = 'all'; state.libType = 'all'; render(); return; }
+  if (act === 'libfolder') { state.libFolder = id; render(); return; }
   if (act === 'cat') { state.cat = id; render(); return; }
-  if (act === 'clearsearch') { state.query = ''; state.cat = 'All'; render(); return; }
+  if (act === 'clearsearch') { state.query = ''; state.cat = 'All'; state.libFolder = 'all'; state.libType = 'all'; state.libSort = 'newest'; render(); return; }
+
+  // Library Resource Actions (strict RBAC: Miss Maha manages; everyone authorized views/downloads)
+  if (act === 'openuploadres') {
+    if (!Store.can.canManageLibrary(u)) { toast('Access denied. Only Miss Maha can upload resources.', true); return; }
+    state.uploadModal = {
+      section: state.libTab || 'drive',
+      folderId: (state.libFolder && state.libFolder !== 'all') ? state.libFolder : 'shared',
+      category: (state.cat && state.cat !== 'All') ? state.cat : (Store.getLibraryCategories()[0] || 'Docs'),
+      name: '', desc: '', tags: '', visibility: 'team',
+      files: [], progress: 0, uploading: false, error: ''
+    };
+    renderOverlays();
+    return;
+  }
+  if (act === 'libremfile' && state.uploadModal) {
+    state.uploadModal.files.splice(Number(id), 1);
+    renderOverlays();
+    return;
+  }
+  if (act === 'submituploadres') {
+    if (!Store.can.canManageLibrary(u)) { toast('Access denied. Only Miss Maha can upload resources.', true); return; }
+    const m = state.uploadModal;
+    if (!m) return;
+    if (!m.files.length && !m.name.trim()) {
+      m.error = 'Select at least one file (or enter a resource name).';
+      renderOverlays();
+      return;
+    }
+    const maxBytes = 100 * 1024 * 1024;
+    const tooBig = m.files.find(f => f.sizeBytes > maxBytes);
+    if (tooBig) { m.error = `"${tooBig.name}" exceeds the 100 MB limit.`; renderOverlays(); return; }
+
+    m.uploading = true;
+    m.progress = 35;
+    m.error = '';
+    renderOverlays();
+
+    setTimeout(() => {
+      const toCreate = m.files.length ? m.files : [{ name: m.name.trim(), type: 'file', kind: 'FILE', size: '—', sizeBytes: 0, src: '' }];
+      let anyFailed = false;
+      toCreate.forEach((f, idx) => {
+        const resName = (toCreate.length === 1 && m.name.trim()) ? m.name.trim() : f.name;
+        const r = Store.addLibraryResource({
+          section: m.section,
+          folderId: m.folderId,
+          category: m.category,
+          name: resName,
+          desc: m.desc,
+          fileName: f.name,
+          kind: f.kind,
+          type: f.type,
+          size: f.size,
+          sizeBytes: f.sizeBytes,
+          tags: m.tags,
+          visibility: m.visibility,
+          src: f.src || ''
+        }, u);
+        if (!r.ok) anyFailed = true;
+        m.progress = Math.round(((idx + 1) / toCreate.length) * 100);
+      });
+      state.uploadModal = null;
+      state.libTab = m.section;
+      toast(anyFailed ? 'Some files could not be saved.' : `Uploaded ${toCreate.length} resource(s) to Library`);
+      render();
+    }, 220);
+    return;
+  }
+  if (act === 'openeditres') {
+    if (!Store.can.canManageLibrary(u)) { toast('Access denied. Only Miss Maha can edit resources.', true); return; }
+    const res = Store.getLibraryResource(id, u);
+    if (!res) { toast('Resource not found.', true); return; }
+    state.editResModal = {
+      id: res.id, name: res.name, desc: res.desc || '', section: res.section,
+      folderId: res.folderId || 'shared', category: res.category || 'Docs',
+      visibility: res.visibility || 'team', tags: (res.tags || []).join(', '),
+      replaceFile: null, error: ''
+    };
+    renderOverlays();
+    return;
+  }
+  if (act === 'submiteditres') {
+    if (!Store.can.canManageLibrary(u)) { toast('Access denied. Only Miss Maha can edit resources.', true); return; }
+    const m = state.editResModal;
+    if (!m) return;
+    const res = Store.updateLibraryResource(m.id, {
+      name: m.name, desc: m.desc, section: m.section, folderId: m.folderId,
+      category: m.category, visibility: m.visibility, tags: m.tags, replaceFile: m.replaceFile
+    }, u);
+    if (!res.ok) { m.error = res.error; renderOverlays(); return; }
+    state.editResModal = null;
+    toast('Resource updated');
+    render();
+    return;
+  }
+  if (act === 'confirmdeleteres') {
+    if (!Store.can.canManageLibrary(u)) { toast('Access denied. Only Miss Maha can delete resources.', true); return; }
+    const res = Store.getLibraryResource(id, u);
+    if (!res) return;
+    state.confirmModal = {
+      title: `Delete "${res.name}"?`,
+      body: 'This permanently removes the resource from the shared MediaHub Library.',
+      confirmLabel: 'Delete Resource',
+      danger: true,
+      onConfirm: () => {
+        const r = Store.deleteLibraryResource(id, u);
+        if (!r.ok) { toast(r.error, true); return; }
+        toast('Resource deleted');
+        render();
+      }
+    };
+    renderOverlays();
+    return;
+  }
+  if (act === 'opennewfolder') {
+    if (!Store.can.canManageLibrary(u)) { toast('Access denied. Only Miss Maha can create folders.', true); return; }
+    state.folderModal = { name: '', desc: '', error: '' };
+    renderOverlays();
+    return;
+  }
+  if (act === 'submitnewfolder') {
+    const nm = document.getElementById('nfName');
+    const ds = document.getElementById('nfDesc');
+    const r = Store.createLibraryFolder({ name: nm ? nm.value : '', desc: ds ? ds.value : '' }, u);
+    if (!r.ok) { state.folderModal.error = r.error; renderOverlays(); return; }
+    state.folderModal = null;
+    toast(`Folder "${r.folder.name}" created`);
+    render();
+    return;
+  }
+  if (act === 'opennewcat') {
+    if (!Store.can.canManageLibrary(u)) { toast('Access denied. Only Miss Maha can create categories.', true); return; }
+    state.catModal = { name: '', error: '' };
+    renderOverlays();
+    return;
+  }
+  if (act === 'submitnewcat') {
+    const nm = document.getElementById('ncName');
+    const r = Store.createLibraryCategory(nm ? nm.value : '', u);
+    if (!r.ok) { state.catModal.error = r.error; renderOverlays(); return; }
+    state.catModal = null;
+    toast(`Category "${r.category}" added`);
+    render();
+    return;
+  }
+  if (act === 'previewres') {
+    const res = Store.getLibraryResource(id, u);
+    if (!res) { toast('Access denied or resource not found.', true); return; }
+    if (res.src || res.img) {
+      state.previewFile = { name: res.name, src: res.src || res.img };
+      renderOverlays();
+    } else {
+      toast(`${res.name} (${res.kind}) — connect file storage backend for inline preview.`);
+    }
+    return;
+  }
+  if (act === 'downloadres') {
+    const res = Store.getLibraryResource(id, u);
+    if (!res) { toast('Access denied or resource not found.', true); return; }
+    if (res.src && String(res.src).startsWith('data:')) {
+      const a = document.createElement('a');
+      a.href = res.src;
+      a.download = res.fileName || res.name;
+      a.click();
+      toast(`Downloading ${res.fileName || res.name}`);
+    } else {
+      toast(`Prototype: download simulated for "${res.fileName || res.name}".`);
+    }
+    return;
+  }
+  if (act === 'copyreslink') {
+    const res = Store.getLibraryResource(id, u);
+    if (!res) { toast('Access denied.', true); return; }
+    const url = `${location.origin}${location.pathname}#/library?res=${encodeURIComponent(res.id)}`;
+    if (navigator.clipboard) navigator.clipboard.writeText(url).catch(() => {});
+    toast('Resource link copied');
+    return;
+  }
 
   // Create Task page (Miss Maha ONLY)
   if (act === 'composetype') { if (!Store.can.canCreateTask(u)) return; state.compose.type = id; render(); return; }
@@ -1164,22 +1661,24 @@ function handleClick(e) {
   if (act === 'copy') { if (state.share && navigator.clipboard) navigator.clipboard.writeText(state.share.caption).catch(() => {}); toast('Caption copied'); return; }
   if (act === 'downloadasset') { toast('Prototype: download simulated'); return; }
 
-  // AI Studio
-  if (act === 'ask') {
-    const q = decodeURIComponent(id);
-    state.chat.push({ role:'user', html: esc(q) });
-    state.chat.push({ role:'ai', html: aiReply(q, ctx) });
+  // AI Assistant (real server-side /api/chat)
+  if (act === 'clearai') {
+    const deptKey = getAiDeptKey(ctx);
+    Store.clearAiConversation(u.id, deptKey);
+    toast('Conversation cleared');
     render();
+    return;
+  }
+  if (act === 'ask') {
+    sendAiPrompt(decodeURIComponent(id));
     return;
   }
   if (act === 'chatsend') {
     const input = document.getElementById('chatInput');
     const q = input && input.value.trim();
     if (!q) return;
-    state.chat.push({ role:'user', html: esc(q) });
-    state.chat.push({ role:'ai', html: aiReply(q, ctx) });
-    state.focus = 'chatInput';
-    render();
+    input.value = '';
+    sendAiPrompt(q);
     return;
   }
 }
@@ -1204,6 +1703,12 @@ function handleInput(e) {
   if (state.addMemberModal && act === 'nmfield') {
     state.addMemberModal[e.target.dataset.field] = e.target.value;
   }
+  if (state.uploadModal && act === 'ulinput') {
+    state.uploadModal[e.target.dataset.field] = e.target.value;
+  }
+  if (state.editResModal && act === 'erinput') {
+    state.editResModal[e.target.dataset.field] = e.target.value;
+  }
 }
 
 function updateComposeBtn() {
@@ -1216,6 +1721,26 @@ function updateComposeBtn() {
 function handleChange(e) {
   const act = e.target.dataset && e.target.dataset.act;
   if (act === 'tmrole') { state.tmRole = e.target.value; render(); return; }
+  if (act === 'libtype') { state.libType = e.target.value; render(); return; }
+  if (act === 'libsort') { state.libSort = e.target.value; render(); return; }
+  if (act === 'aidept') { state.aiDept = e.target.value; render(); return; }
+  if (act === 'libpickfiles' && state.uploadModal) {
+    readLibraryFiles(e.target.files, (files) => {
+      state.uploadModal.files = state.uploadModal.files.concat(files);
+      state.uploadModal.error = '';
+      renderOverlays();
+    });
+    return;
+  }
+  if (act === 'libreplacefile' && state.editResModal) {
+    readLibraryFiles(e.target.files, (files) => {
+      if (files.length) state.editResModal.replaceFile = files[0];
+      renderOverlays();
+    });
+    return;
+  }
+  if (state.uploadModal && act === 'ulfield') { state.uploadModal[e.target.dataset.field] = e.target.value; return; }
+  if (state.editResModal && act === 'erfield') { state.editResModal[e.target.dataset.field] = e.target.value; return; }
   if (act === 'switchdeptsel') {
     const id = e.target.value;
     const ctx = roleContext();
@@ -1274,11 +1799,8 @@ function handleKey(e) {
     e.preventDefault();
     const q = e.target.value.trim();
     if (!q) return;
-    const ctx = roleContext();
-    state.chat.push({ role:'user', html: esc(q) });
-    state.chat.push({ role:'ai', html: aiReply(q, ctx) });
-    state.focus = 'chatInput';
-    render();
+    e.target.value = '';
+    sendAiPrompt(q);
   }
   if (e.key === 'Enter' && e.target.id === 'commentInput') {
     e.preventDefault();

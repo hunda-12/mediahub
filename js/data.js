@@ -401,25 +401,38 @@ const DATA = (() => {
     }
   ];
 
-  const library = [
-    { id:'a1', name:'Crest — primary lockup', cat:'Brand', type:'img', kind:'SVG · PNG', size:'2.4 MB', img:'assets/img/asset-brand.jpg', updated:'Updated 2d ago' },
-    { id:'a2', name:'Channel intro — 5s',    cat:'Intros', type:'vid', kind:'MP4 · 1080p', size:'48 MB', img:'assets/img/asset-intro.jpg', updated:'Updated 5d ago' },
-    { id:'a3', name:'Lower thirds pack',     cat:'Templates', type:'fil', kind:'AEP · PRPROJ', size:'112 MB', img:'assets/img/asset-gallery.jpg', updated:'Updated 1w ago' },
-    { id:'a4', name:'School LUT — warm',     cat:'Colour', type:'fil', kind:'CUBE', size:'12 MB', img:'assets/img/shoot-concert.jpg', updated:'Updated 1w ago' },
-    { id:'a5', name:'Event poster template', cat:'Templates', type:'img', kind:'PSD', size:'86 MB', img:'assets/img/shoot-track.jpg', updated:'Updated 2w ago' },
-    { id:'a6', name:'Photo delivery checklist', cat:'Docs', type:'fil', kind:'PDF', size:'0.4 MB', img:'assets/img/shoot-basketball.jpg', updated:'Updated 3w ago' }
+  const libraryFolders = [
+    { id:'shared', name:'Shared Resources', dept:'all',    desc:'Resources available across all MediaHub departments.' },
+    { id:'photo',  name:'Photography',      dept:'photo',  desc:'Camera guides, shoot selects, presets and portrait batches.' },
+    { id:'design', name:'Graphic Design',   dept:'design', desc:'Poster exports, layouts, print specs and brand files.' },
+    { id:'edit',   name:'Video Editing',    dept:'edit',   desc:'Project files, master edits, raw audio and LUT packs.' }
   ];
 
-  const drive = [
-    { id:'d1', name:'Sports day — selects',      kind:'JPG',  size:'312 MB', by:'ali',    when:'2h ago',  folder:'Sports day', img:'assets/img/shoot-track.jpg' },
-    { id:'d2', name:'Sports day — master edit',  kind:'MP4',  size:'1.8 GB', by:'jana',   when:'3h ago',  folder:'Sports day', img:'assets/img/shoot-concert.jpg' },
-    { id:'d3', name:'Winter concert — multicam', kind:'PRPROJ', size:'740 MB', by:'kareem', when:'yesterday', folder:'Winter concert', img:'assets/img/shoot-concert.jpg' },
-    { id:'d4', name:'Team portraits — batch 2',  kind:'JPG',  size:'188 MB', by:'mariam', when:'yesterday', folder:'Portraits', img:'assets/img/shoot-portrait.jpg' },
-    { id:'d5', name:'Semi-final — courtside set', kind:'JPG', size:'96 MB',  by:'nour',   when:'2d ago',  folder:'Basketball', img:'assets/img/shoot-basketball.jpg' },
-    { id:'d6', name:'Book fair — wide shots',    kind:'JPG',  size:'54 MB',  by:'ali',    when:'4d ago',  folder:'Book fair', img:'assets/img/shoot-bookfair.jpg' },
-    { id:'d7', name:'Poster exports — A3 print', kind:'PDF',  size:'28 MB',  by:'omar',   when:'5d ago',  folder:'Print', img:'assets/img/asset-gallery.jpg' },
-    { id:'d8', name:'Interview audio — raw',     kind:'WAV',  size:'420 MB', by:'jana',   when:'1w ago',  folder:'Audio', img:'assets/img/asset-intro.jpg' }
+  const libraryCategories = ['Brand', 'Intros', 'Templates', 'Colour', 'Docs'];
+
+  /* Unified shared Library resources spanning Team Drive & Assets */
+  const libraryResources = [
+    // ---- Assets ----
+    { id:'res_a1', section:'assets', folderId:'shared', category:'Brand',     name:'Crest — primary lockup',    desc:'Official MediaHub & school crest lockup for print and digital posts.', fileName:'mediahub-crest-lockup.svg', kind:'SVG · PNG', type:'img',  size:'2.4 MB',  sizeBytes:2516582,  tags:['logo','brand','crest'],       visibility:'all',    uploadedBy:'maha', uploadedAt:'2026-12-17', img:'assets/img/asset-brand.jpg',      src:'assets/img/asset-brand.jpg' },
+    { id:'res_a2', section:'assets', folderId:'edit',   category:'Intros',    name:'Channel intro — 5s',        desc:'Standard 5-second animated intro sting (1080p H.264) for all school videos.', fileName:'channel-intro-5s.mp4',    kind:'MP4 · 1080p', type:'vid', size:'48 MB',   sizeBytes:50331648, tags:['intro','video','branding'],   visibility:'team',   uploadedBy:'maha', uploadedAt:'2026-12-14', img:'assets/img/asset-intro.jpg',      src:'assets/img/asset-intro.jpg' },
+    { id:'res_a3', section:'assets', folderId:'edit',   category:'Templates', name:'Lower thirds pack',         desc:'After Effects and Premiere Pro lower-third title templates.', fileName:'lower-thirds-pack.zip',   kind:'ZIP · AEP', type:'zip',  size:'112 MB',  sizeBytes:117440512,tags:['lower-thirds','video','aep'], visibility:'edit',   uploadedBy:'maha', uploadedAt:'2026-12-12', img:'assets/img/asset-gallery.jpg',    src:'' },
+    { id:'res_a4', section:'assets', folderId:'edit',   category:'Colour',    name:'School LUT — warm',         desc:'Signature warm color grading LUT (.cube) for event recap reels.', fileName:'school-lut-warm.cube',    kind:'CUBE',      type:'file', size:'12 MB',   sizeBytes:12582912, tags:['lut','color','grading'],      visibility:'team',   uploadedBy:'maha', uploadedAt:'2026-12-11', img:'assets/img/shoot-concert.jpg',    src:'' },
+    { id:'res_a5', section:'assets', folderId:'design', category:'Templates', name:'Event poster template',     desc:'Print-ready A3 layered PSD template with safe bleed and grid guides.', fileName:'event-poster-a3.psd',     kind:'PSD',       type:'img',  size:'86 MB',   sizeBytes:90177536, tags:['poster','psd','template'],    visibility:'design', uploadedBy:'maha', uploadedAt:'2026-12-09', img:'assets/img/shoot-track.jpg',      src:'assets/img/shoot-track.jpg' },
+    { id:'res_a6', section:'assets', folderId:'shared', category:'Docs',      name:'Photo delivery checklist',  desc:'File naming, resolution, and export standards for every shoot.', fileName:'photo-delivery-guide.pdf', kind:'PDF',       type:'pdf',  size:'0.4 MB',  sizeBytes:419430,   tags:['guide','pdf','standards'],    visibility:'all',    uploadedBy:'maha', uploadedAt:'2026-12-05', img:'assets/img/shoot-basketball.jpg', src:'' },
+    // ---- Team Drive ----
+    { id:'res_d1', section:'drive',  folderId:'photo',  category:'Docs',      name:'Sports day — selects',      desc:'Curated courtside and track selects from Sports Day morning session.', fileName:'sports-day-selects.jpg',  kind:'JPG',       type:'img',  size:'312 MB',  sizeBytes:327155712,tags:['sports','selects','photo'],   visibility:'photo',  uploadedBy:'maha', uploadedAt:'2026-12-19', img:'assets/img/shoot-track.jpg',      src:'assets/img/shoot-track.jpg' },
+    { id:'res_d2', section:'drive',  folderId:'edit',   category:'Intros',    name:'Sports day — master edit',  desc:'Approved final highlight master export for YouTube and assembly screen.', fileName:'sports-day-master.mp4',   kind:'MP4',       type:'vid',  size:'1.8 GB',  sizeBytes:1932735283,tags:['sports','master','edit'],    visibility:'team',   uploadedBy:'maha', uploadedAt:'2026-12-19', img:'assets/img/shoot-concert.jpg',    src:'assets/img/shoot-concert.jpg' },
+    { id:'res_d3', section:'drive',  folderId:'edit',   category:'Templates', name:'Winter concert — multicam', desc:'Synced 3-camera Premiere Pro project archive for reference.', fileName:'winter-concert.zip',      kind:'ZIP · PRPROJ', type:'zip', size:'740 MB', sizeBytes:775946240,tags:['concert','multicam'],         visibility:'edit',   uploadedBy:'maha', uploadedAt:'2026-12-18', img:'assets/img/shoot-concert.jpg',    src:'' },
+    { id:'res_d4', section:'drive',  folderId:'photo',  category:'Brand',     name:'Team portraits — batch 2',  desc:'Studio headshots exported for website directory and social highlights.', fileName:'team-portraits-b2.jpg',   kind:'JPG',       type:'img',  size:'188 MB',  sizeBytes:197132288,tags:['portraits','staff','photo'],  visibility:'photo',  uploadedBy:'maha', uploadedAt:'2026-12-18', img:'assets/img/shoot-portrait.jpg',   src:'assets/img/shoot-portrait.jpg' },
+    { id:'res_d5', section:'drive',  folderId:'photo',  category:'Docs',      name:'Semi-final — courtside set',desc:'Action sequence gallery from the basketball semifinal.', fileName:'semifinal-courtside.jpg', kind:'JPG',       type:'img',  size:'96 MB',   sizeBytes:100663296,tags:['basketball','match'],         visibility:'team',   uploadedBy:'maha', uploadedAt:'2026-12-17', img:'assets/img/shoot-basketball.jpg', src:'assets/img/shoot-basketball.jpg' },
+    { id:'res_d6', section:'drive',  folderId:'shared', category:'Docs',      name:'Book fair — wide shots',    desc:'Shared wide event photography cleared for all teams to reuse.', fileName:'bookfair-wide.jpg',       kind:'JPG',       type:'img',  size:'54 MB',   sizeBytes:56623104, tags:['bookfair','shared','event'],  visibility:'all',    uploadedBy:'maha', uploadedAt:'2026-12-15', img:'assets/img/shoot-bookfair.jpg',   src:'assets/img/shoot-bookfair.jpg' },
+    { id:'res_d7', section:'drive',  folderId:'design', category:'Templates', name:'Poster exports — A3 print', desc:'CMYK print-ready PDF exports with crop marks.', fileName:'posters-a3-print.pdf',    kind:'PDF',       type:'pdf',  size:'28 MB',   sizeBytes:29360128, tags:['print','poster','pdf'],       visibility:'design', uploadedBy:'maha', uploadedAt:'2026-12-14', img:'assets/img/asset-gallery.jpg',    src:'' },
+    { id:'res_d8', section:'drive',  folderId:'shared', category:'Docs',      name:'MediaHub brand guidelines', desc:'Typography, color palette, spacing, and logo clear-space rules.', fileName:'mediahub-guidelines.pdf', kind:'PDF',       type:'pdf',  size:'6.2 MB',  sizeBytes:6501171,  tags:['brand','guidelines','docs'],  visibility:'all',    uploadedBy:'maha', uploadedAt:'2026-12-10', img:'assets/img/asset-brand.jpg',      src:'' }
   ];
+
+  // Legacy aliases kept for compatibility with existing views/share helpers
+  const library = libraryResources.filter(r => r.section === 'assets');
+  const drive = libraryResources.filter(r => r.section === 'drive');
 
   const course = {
     title:'Media Team Foundations',
@@ -461,5 +474,5 @@ const DATA = (() => {
     { id:'n12', userId:'jana', icon:'arrowRight', title:'Youssef forwarded your highlight video to Miss Maha', detail:'Waiting for final approval', link:'/tasks/t1/sub/t1-s2', at:'5h ago', read:false }
   ];
 
-  return { teams, DEPT_ORDER, people, memberships, tasks, library, drive, course, requests, activity, notifications };
+  return { teams, DEPT_ORDER, people, memberships, tasks, libraryFolders, libraryCategories, libraryResources, library, drive, course, requests, activity, notifications };
 })();
