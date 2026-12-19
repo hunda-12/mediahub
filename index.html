@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#08080B" />
+<meta name="description" content="Media Hub — tasks, footage and shared assets for the school media team." />
+<meta property="og:title" content="Media Hub" />
+<meta property="og:description" content="Where the media team ships: tasks, footage and the shared library." />
+<title>Media Hub — School Media Team Workspace</title>
+<link rel="stylesheet" href="css/base.css?v=6" />
+<link rel="stylesheet" href="css/screens.css?v=6" />
+<link rel="stylesheet" href="css/overhaul.css?v=6" />
+<link rel="stylesheet" href="css/fixes.css?v=6" />
+<link rel="stylesheet" href="css/workflow.css?v=6" />
+<style>
+  .role-kpi-grid,.stats-grid{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:18px;width:100%;margin-top:16px}
+  .role-kpi-grid .ast,.role-kpi-grid .ast-btn{min-width:0;width:100%!important;min-height:140px;display:flex;flex-direction:column;justify-content:space-between}
+  @media (max-width:820px){.role-kpi-grid,.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px}}
+</style>
+</head>
+<body>
+  <div id="app" class="app"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="sheet"></div>
+  <script src="js/data.js?v=6"></script>
+  <script src="js/store.js?v=6"></script>
+  <script src="js/views.js?v=6"></script>
+  <script src="js/app.js?v=6"></script>
+</body>
+</html>
